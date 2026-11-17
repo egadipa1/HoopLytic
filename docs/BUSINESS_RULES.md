@@ -1,197 +1,186 @@
 # Business Rules — WEB 3x3
 
-## 1. Ownership
+## 1. Ownership & Data Isolation
 1. Setiap user hanya dapat mengakses data yang dimilikinya.
-2. `created_by`/`user_id` harus divalidasi backend pada semua operasi.
-3. Data child harus dapat ditelusuri ke pemilik parent yang sah.
-4. Jangan mengandalkan filter frontend untuk keamanan.
+2. `created_by` / `user_id` wajib divalidasi backend pada semua operasi (lewat Laravel Policy).
+3. Data child (roster, game, play, event) harus selalu terverifikasi terhubung ke user yang sah.
+4. Jangan pernah mengandalkan filter antarmuka frontend untuk keamanan data.
 
 ## 2. Regular Game dan Tournament Game
+
 ### Regular Game
-- Tournament bersifat null.
-- Setiap sisi tim dapat bersumber dari master Team atau data sementara.
-- Pemain dapat dipilih dari roster master atau dimasukkan sebagai snapshot sementara.
-- Data sementara tidak otomatis membuat record Team/Player master.
+- `tournament_id` bernilai null.
+- Setiap sisi tim dapat bersumber dari master Basketball Team (`basketball_teams`) atau data tim sementara.
+- Pemain dapat dipilih dari roster master atau diinput langsung sebagai pemain sementara saat game dibuat.
+- Data sementara disimpan sebagai snapshot (`game_teams`, `game_players`) dan tidak otomatis membuat record master `basketball_teams` / `players`.
 
 ### Tournament Game
-- Game harus terhubung ke Tournament.
-- Kedua tim harus terdaftar sebagai peserta Tournament.
-- Roster game diambil dari roster master tim.
-- Roster game boleh merupakan subset dari roster master.
-- Pemain game disimpan sebagai snapshot.
+- Game wajib terhubung ke entitas `tournaments`.
+- Kedua tim harus terdaftar sebagai peserta turnamen (`tournament_basketball_teams`).
+- Roster game diambil dari roster master tim basket terkait (boleh sebagian/subset).
+- Seluruh pemain disalin ke snapshot `game_players`.
 
-## 3. Team dan Player
-- Team dimiliki satu user.
-- Player master terhubung ke satu Team saja.
-- Pemain yang bermain untuk tim lain dibuat sebagai Player baru di tim tersebut.
-- Team dan Player master dapat diedit.
-- Penghapusan master data tidak boleh merusak referensi atau snapshot game lama. Gunakan soft delete/archive atau aturan referensi yang aman.
-- Nomor jersey unik dalam satu roster master dan dalam satu roster game.
+## 3. Basketball Team dan Player Master
+- Entitas tim basket di database menggunakan tabel `basketball_teams` agar tidak bertabrakan dengan tabel `teams` bawaan starter kit workspace.
+- `basketball_teams` dimiliki oleh satu user (`user_id`).
+- Player master (`players`) terhubung ke tepat satu `basketball_team`.
+- Pemain yang bermain untuk tim lain wajib dibuat sebagai record `Player` baru pada tim tersebut.
+- `basketball_teams` dan `players` dapat diedit kapan saja.
+- Penghapusan master data tidak boleh merusak snapshot pertandingan lampau (gunakan soft delete atau pemutusan relasi foreign key yang aman).
+- Nomor jersey wajib unik dalam satu `basketball_team` master dan dalam satu roster game.
 
-## 4. Snapshot
-Saat game disiapkan, simpan snapshot:
-- Nama dan short name tim.
-- Warna tim.
-- Nama pemain.
-- Nomor jersey.
-- Captain/starter jika relevan.
-- Data official yang tampil pada laporan.
+## 4. Snapshot Pertandingan
+Saat game dibuat/disiapkan, seluruh entitas pertandingan disalin sebagai snapshot:
+- `game_teams`: nama tim, short name, warna primer/sekunder, logo, nama pelatih.
+- `game_players`: nama pemain, nomor jersey, foto, posisi, captain, starter.
+- `game_officials`: nama official, negara, peran (Crew Chief, Umpire).
 
-Snapshot menjadi sumber tampilan riwayat. Perubahan master tidak boleh mengubah pertandingan lama.
+Snapshot menjadi sumber kebenaran tunggal untuk tampilan riwayat dan laporan pertandingan. Perubahan master data di kemudian hari tidak boleh mengubah snapshot masa lalu.
 
-## 5. Scoring 3x3
-- Made shot di dalam garis 2-point menghasilkan 1 poin.
-- Made shot di luar garis 2-point menghasilkan 2 poin.
-- Free throw yang berhasil menghasilkan 1 poin.
-- Missed shot menghasilkan 0 poin.
-- Nilai poin harus disimpan pada event dan divalidasi terhadap jenis shot/lokasi jika aturan kompetisi mengharuskan.
-- Jangan menghitung poin dari nama subjenis saja; gunakan nilai poin yang tervalidasi.
+## 5. Scoring dan Aturan Kemenangan FIBA 3x3
 
-Catatan: konfigurasi kompetisi dapat memerlukan variasi. MVP mengikuti scoring 3x3 standar kecuali diubah secara eksplisit.
+### 5.1 Nilai Skor Tembakan
+- Made shot di dalam busur 2-poin (inside the arc) menghasilkan **1 poin**.
+- Made shot di luar busur 2-poin (behind the 2-point arc) menghasilkan **2 poin**.
+- Free throw yang berhasil menghasilkan **1 poin**.
+- Missed shot menghasilkan **0 poin**.
+- **Nilai tembakan (1 atau 2 poin) dipilih secara eksplisit oleh operator** pada UI saat mencatat Made/Missed. Koordinat tembakan tidak secara otomatis menentukan nilai poin pada MVP.
+
+### 5.2 Kondisi Kemenangan 21 Poin (Regulation Win Condition)
+- Dalam waktu reguler (1 periode 10 menit), tim pertama yang mencapai **21 poin atau lebih** memenangkan pertandingan (aturan *sudden death* sebelum waktu normal habis).
+- **Perilaku Sistem**: Ketika suatu aksi Made menyebabkan skor tim mencapai $\ge 21$, sistem menampilkan banner/indikator kondisi kemenangan dan memunculkan prompt konfirmasi: *"Tim X telah mencapai 21 poin. Selesaikan pertandingan?"*.
+- Sistem **tidak langsung mengunci pertandingan secara sepihak**, melainkan menunggu konfirmasi persetujuan dari operator untuk mencegah kesalahan input.
+
+### 5.3 Overtime (Babak Tambahan) & Kemenangan 2 Poin
+- Jika waktu reguler 10 menit habis dengan skor imbang, pertandingan berlanjut ke babak **Overtime**.
+- **Target Kemenangan Overtime**: Tim pertama yang mencetak **2 poin** di Overtime memenangkan pertandingan.
+  - *Contoh*: Skor reguler 15-15. Tim A mencetak 2 poin lebih dulu (skor 17-15 atau 17-16), maka Tim A menang.
+- **Perilaku Sistem**: Saat Overtime aktif dan ada tim yang telah mengumpulkan 2 poin di babak tersebut, sistem menampilkan indikator kemenangan Overtime dan meminta konfirmasi operator untuk menyelesaikan pertandingan.
 
 ## 6. Empat Action Utama
 
 ### 6.1 MADE
-Subpilihan jenis tembakan:
-- Jump Shot
-- Layup
-- Dunk
-- Hook Shot
-- Other Shot
-- Free Throw Made
-
-Data:
-- Tim dan pemain penembak.
-- Jenis tembakan.
-- Nilai poin (1/2; free throw 1).
-- Lokasi X/Y untuk field goal.
-- Assist opsional.
-
-Efek:
-- Skor tim bertambah sesuai nilai poin.
-- Setelah made field goal, possession beralih ke lawan sesuai alur 3x3.
-- Made free throw tidak boleh otomatis diperlakukan sama dengan made field goal; kelanjutan possession mengikuti situasi free throw/aturan pertandingan.
+- Tombol utama: `MADE`.
+- Subpilihan jenis tembakan: Jump Shot, Layup, Dunk, Hook Shot, Other Shot, Free Throw Made.
+- Data yang disimpan:
+  - Tim dan pemain penembak.
+  - Jenis tembakan (`event_subtype`).
+  - Nilai poin (1 atau 2 untuk field goal; 1 untuk free throw — dipilih operator).
+  - Koordinat relatif lapangan ($X, Y$).
+  - Assist opsional (pemain satu tim).
+- Efek skor & possession:
+  - Skor tim bertambah sesuai nilai poin.
+  - Setelah made field goal, possession beralih ke tim lawan sesuai aturan 3x3.
+  - Made free throw tidak otomatis memindahkan possession; kelanjutan penguasaan bola mengikuti konteks situasi foul.
 
 ### 6.2 MISSED
-Subpilihan:
-- Jump Shot
-- Layup
-- Dunk
-- Hook Shot
-- Other Shot
-- Free Throw Missed
-
-Data:
-- Tim dan pemain penembak.
-- Jenis shot.
-- Nilai percobaan (1/2; free throw 1).
-- Lokasi X/Y untuk field goal.
-- Rebound opsional.
-
-Guided follow-up:
-- Tawarkan Rebound.
-- Pilih pemain rebound.
-- Sistem menentukan Offensive Rebound jika rebounder berasal dari tim yang melakukan miss.
-- Sistem menentukan Defensive Rebound jika rebounder berasal dari tim lawan.
-
-Efek possession:
-- Offensive Rebound: tetap pada tim rebound.
-- Defensive Rebound: berpindah ke tim rebound.
-- Jika rebound tidak dicatat, possession belum dapat dipastikan otomatis; operator dapat memilih possession secara manual atau menambahkan rebound kemudian.
+- Tombol utama: `MISSED`.
+- Subpilihan: Jump Shot, Layup, Dunk, Hook Shot, Other Shot, Free Throw Missed.
+- Data yang disimpan:
+  - Tim dan pemain penembak.
+  - Jenis tembakan (`event_subtype`).
+  - Nilai percobaan tembakan (1 atau 2 poin, dipilih operator).
+  - Koordinat relatif lapangan ($X, Y$).
+  - Rebound opsional (pemain dari tim mana pun).
+- Guided follow-up & efek possession:
+  - Tawarkan Rebound segera setelah Missed dipilih.
+  - Sistem mendeteksi otomatis:
+    - *Offensive Rebound*: jika pemain rebound berasal dari tim penembak $\rightarrow$ possession **tetap** pada tim tersebut.
+    - *Defensive Rebound*: jika pemain rebound berasal dari tim lawan $\rightarrow$ possession **berpindah** ke tim rebounder.
+  - Jika rebound tidak dicatat: possession tidak berubah otomatis; operator dapat mengatur possession secara manual atau menambahkan rebound belakangan.
 
 ### 6.3 FOUL
-Subpilihan:
-- Personal Foul
-- Offensive Foul
-- Technical Foul
-- Unsportsmanlike Foul
-- Other Foul
-
-Data:
-- Tim dan pemain yang melakukan foul (pemain boleh tidak diketahui jika aturan pencatatan mengizinkan).
-- Pemain yang terkena/foul drawn, jika diketahui.
-- Jenis foul.
-- Konsekuensi: no free throw, free throw, possession change, atau perlu konfirmasi.
-- Free throw terkait dicatat sebagai detail/event lanjutan jika terjadi.
-
-Efek possession:
-- Offensive Foul: turnover dan possession berpindah ke lawan.
-- Defensive/Personal Foul: tidak otomatis berpindah hanya karena foul terjadi.
-- Technical/Unsportsmanlike/Other: konsekuensi mengikuti aturan kompetisi dan situasi; gunakan konfigurasi atau konfirmasi operator.
-- Jangan mengasumsikan setiap foul mengubah possession.
+- Tombol utama: `FOUL`.
+- Subpilihan: Personal Foul, Offensive Foul, Technical Foul, Unsportsmanlike Foul, Other Foul.
+- Data yang disimpan:
+  - Tim dan pemain pelaku (pemain opsional jika foul tim).
+  - Pemain yang terkena pelanggaran (*foul drawn*, opsional).
+  - Konsekuensi (no free throw, free throw, possession change).
+- Efek possession:
+  - *Offensive Foul*: beralih ke lawan (diperlakukan sebagai turnover, tidak dihitung ganda).
+  - *Defensive/Personal Foul*: **tidak otomatis berpindah**.
+  - *Technical/Unsportsmanlike*: mengikuti situasi spesifik; sistem meminta konfirmasi operator jika ada konsekuensi perpindahan bola.
 
 ### 6.4 TURNOVER
-Subpilihan:
-- Bad Pass
-- Traveling
-- Double Dribble
-- Out of Bounds
-- Offensive Foul (jika dicatat dari alur turnover, tetap cegah duplikasi foul)
-- Shot Clock Violation (hanya label kejadian manual dari perangkat luar, bukan timer aplikasi)
-- Other Turnover
+- Tombol utama: `TURNOVER`.
+- Subpilihan: Bad Pass, Traveling, Double Dribble, Out of Bounds, Offensive Foul, Shot Clock Violation (label kejadian manual dari perangkat luar), Other Turnover.
+- Data yang disimpan:
+  - Tim dan pemain pelaku.
+  - Steal opsional (pemain dari tim lawan).
+- Efek possession:
+  - Possession **berpindah** ke tim lawan.
+  - Jika turnover dipicu oleh Offensive Foul, pastikan dicatat sebagai satu kesatuan agar foul dan turnover tidak terhitung dua kali di statistik.
 
-Data:
-- Tim dan pemain yang melakukan turnover.
-- Steal opsional dan pemain lawan yang melakukan steal.
+## 7. Related Actions dan Struktur Play
 
-Efek:
-- Possession berpindah ke tim lawan.
-- Jika turnover disebabkan Offensive Foul, jangan menghitung foul/turnover dua kali. Gunakan satu kejadian utama dengan statistik yang sesuai atau hubungan event yang eksplisit.
+1. `Play` (`game_plays`) adalah satu kelompok rangkaian kejadian yang terjadi dalam satu konteks waktu clock yang sama.
+2. Seluruh event disimpan dalam satu tabel `game_events`:
+   - Baris **PRIMARY** wajib memiliki `event_type` (`MADE`, `MISSED`, `FOUL`, `TURNOVER`) dan `event_role = 'PRIMARY'`.
+   - Baris **RELATED ACTIONS** memiliki `event_type = NULL` dan diklasifikasikan berdasarkan `event_role`:
+     - `ASSIST`: Pemain pemberi umpan pada tembakan Made.
+     - `REBOUND`: Pemain yang mengambil rebound pada tembakan Missed (subjenis: Offensive / Defensive).
+     - `STEAL`: Pemain bertahan yang merebut bola pada kejadian Turnover.
+     - `FOUL_DRAWN`: Pemain yang dilanggar pada kejadian Foul.
+     - `FREE_THROW`: Tembakan bebas lanjutan dari situasi foul.
+3. **Aturan Tombol**: Assist, Rebound, Steal, Foul Drawn, dan Free Throw **dilarang menjadi tombol utama** pada antarmuka. Semuanya diinput melalui guided panel turunan dari 4 aksi utama.
+4. Satu `Play` dapat memuat event beruntun (misalnya Missed Shot $\rightarrow$ Offensive Rebound $\rightarrow$ Putback Made).
 
-## 7. Related Actions dan Play
-- `Play` adalah satu rangkaian kejadian yang tampil sebagai satu kelompok log.
-- Satu Play dapat berisi beberapa event utama dan related event.
-- Contoh: MISSED → REBOUND.
-- Contoh: MADE → ASSIST.
-- Contoh: TURNOVER → STEAL.
-- Related action bukan tombol utama.
-- Assist/Rebound/Steal/Foul Drawn/Free Throw disimpan terstruktur agar statistik bisa dihitung.
-- Setiap event memiliki urutan dalam Play.
-- Satu Play dapat memiliki lebih dari satu event utama, misalnya rebound diikuti putback made.
+## 8. Possession Engine
 
-## 8. Possession
-- Possession adalah tim yang sedang offense.
-- UI menyediakan tombol kiri dan kanan untuk memilih tim offense.
-- Sistem memperbarui possession otomatis ketika hasil action deterministik.
-- Operator dapat mengubah possession secara manual.
-- Setiap perubahan menyimpan sumber/alasan: automatic event, manual correction, game start, atau period transition.
-- Turnover: possession pindah ke lawan.
-- Defensive rebound: possession pindah ke tim rebound.
-- Offensive rebound: possession tetap pada tim rebound.
-- Made field goal: possession pindah ke lawan sesuai aturan 3x3.
-- Offensive foul: possession pindah ke lawan.
-- Foul lain tidak otomatis mengubah possession kecuali konsekuensinya jelas.
-- Missed tanpa rebound: jangan menebak; tunggu rebound atau koreksi manual.
-- Free throw: ikuti konteks foul dan aturan kompetisi; gunakan konfirmasi jika hasil possession belum deterministik.
+- Possession mendefinisikan tim yang sedang melakukan penyerangan (*offense*).
+- Antarmuka menyediakan tombol manual kiri dan kanan untuk memilih tim penyerang secara fleksibel kapan pun dibutuhkan.
+- Transisi otomatis berjalan pada kejadian deterministik:
+  - Made field goal $\rightarrow$ pindah ke lawan.
+  - Defensive rebound $\rightarrow$ pindah ke tim rebound.
+  - Offensive rebound $\rightarrow$ tetap di tim rebound.
+  - Turnover $\rightarrow$ pindah ke lawan.
+  - Offensive foul $\rightarrow$ pindah ke lawan.
+- Kondisi ambigu/non-deterministik tidak boleh ditebak oleh sistem.
+- Setiap perubahan possession dicatat dalam tabel `game_possession_changes` mencakup waktu, tim asal, tim tujuan, dan sumber (`AUTOMATIC`, `MANUAL`, `INITIAL`, `PERIOD_RULE`).
 
 ## 9. Game Clock
-- Hanya Game Clock yang tersedia.
-- Clock menyimpan durasi periode, waktu tersisa, status running/paused, dan periode aktif.
-- Shot Clock tidak dibuat.
-- Timer frontend hanya untuk tampilan; state otoritatif disimpan backend.
-- Gunakan timestamp/state transition agar waktu dapat dipulihkan setelah reload.
+
+1. Game Clock adalah satu-satunya timer yang didukung pada MVP. Shot Clock berada di luar ruang lingkup.
+2. State waktu disimpan di server pada tabel `games`:
+   - `clock_remaining_seconds` (integer, sisa waktu dalam detik).
+   - `clock_running` (boolean, status berjalan atau jeda).
+   - `clock_updated_at` (timestamp, waktu terakhir state clock diperbarui).
+3. **Formula Rekalkulasi Saat Reload**:
+   - Jika `clock_running = true`:
+     $$\text{current\_remaining} = \max\left(0, \text{clock\_remaining\_seconds} - \left(\text{now}() - \text{clock\_updated\_at}\right)\right)$$
+   - Jika `clock_running = false`:
+     $$\text{current\_remaining} = \text{clock\_remaining\_seconds}$$
+4. Frontend melakukan rendering animasi hitung mundur secara visual berdasarkan nilai referensi ini tanpa perlu mengirim query update ke database setiap detik.
+5. Saat operator menekan tombol Pause, sisa waktu terakhir dihitung dan disimpan kembali ke `clock_remaining_seconds` dengan `clock_running = false` dan `clock_updated_at = now()`.
 
 ## 10. Shot Chart
-- Half-court 3x3.
-- Koordinat relatif 0–100.
-- X/Y harus dinormalisasi terhadap orientasi lapangan yang konsisten.
-- Lokasi wajib untuk shot jika ingin masuk statistik zona; jika tidak diketahui, izinkan null dan jangan masukkan ke statistik zona.
-- Lokasi action non-shot opsional.
-- Definisi zona harus konsisten dengan garis 1/2 poin.
 
-## 11. Statistics
-- Hitung dari event yang tidak di-void.
-- Points = jumlah nilai poin dari Made yang valid.
-- FGM/FGA hanya mencakup field goal, bukan free throw.
-- FTM/FTA dihitung terpisah.
-- Rebound total = offensive + defensive rebound.
-- Assist, steal, block, turnover, foul dihitung dari related event atau event terkait yang valid.
-- Koreksi/void event harus memperbarui hasil statistik.
-- Jangan menyimpan statistik turunan sebagai sumber kebenaran utama pada MVP.
+- Menggunakan representasi visual half-court 3x3.
+- Koordinat $X$ dan $Y$ disimpan dalam format relatif ternormalisasi ($0–100$), independen dari resolusi layar operator.
+- **Nilai tembakan (1 atau 2 poin) ditentukan secara manual oleh operator**, bukan hasil kalkulasi otomatis dari koordinat.
+- Koordinat digunakan untuk analisis zona spasial (area restricted, midrange, perimeter luar busur 2-poin) dan visualisasi titik tembakan pada match report.
 
-## 12. Correction and Audit
-- Operator dapat mengedit atau membatalkan event yang salah.
-- Pembatalan menggunakan `voided_at` atau status setara, bukan hard delete biasa.
-- Simpan alasan koreksi, user, dan waktu perubahan.
-- Koreksi event utama harus memvalidasi ulang related event dan possession.
-- Setelah koreksi, skor, log, possession, dan statistik harus konsisten.
+## 11. Kalkulasi Statistik & Match Report
+
+- **Sumber Kebenaran Tunggal**: Statistik tidak disimpan dalam tabel terdenormalisasi terpisah sebagai sumber kebenaran, melainkan dihitung langsung dari event yang valid (`voided_at IS NULL`).
+- **12 Metrik Player Box Score**:
+  1. Points (PTS): $\sum (\text{points\_awarded})$
+  2. Field Goals Made / Attempted (FGM / FGA, FG%)
+  3. 1 Point Made / Attempted (1PM / 1PA, 1P%)
+  4. 2 Points Made / Attempted (2PM / 2PA, 2P%)
+  5. Free Throws Made / Attempted (FTM / FTA, FT%)
+  6. Offensive Rebounds (OREB)
+  7. Defensive Rebounds (DREB)
+  8. Total Rebounds (REB = OREB + DREB)
+  9. Assists (AST)
+  10. Steals (STL)
+  11. Turnovers (TO): Turnover langsung + Offensive Foul
+  12. Personal Fouls (PF)
+- **Team Statistics**: Perbandingan agregasi total metrik di atas antara kedua tim.
+- **Match Report & Cetak**: Laporan statistik pertandingan resmi dapat dicetak dan disimpan sebagai PDF via browser pada kertas A4 dengan layout profesional. Event yang di-void secara otomatis langsung terefleksi pada laporan terkini.
+
+## 12. Koreksi dan Audit Trail
+
+- Kesalahan pencatatan dapat dikoreksi melalui fitur Edit atau Void Play/Event.
+- Pembatalan event menggunakan sistem *soft cancellation* (`voided_at` terisi dan wajib menyertakan `correction_reason`).
+- Saat event di-void, sistem secara otomatis merekalibrasi skor tim, riwayat possession, dan statistik agregasi.

@@ -2,133 +2,113 @@
 
 ## 1. Architecture Style
 
-Gunakan Modular Monolith dan API-first architecture.
+WEB 3x3 menggunakan arsitektur **Modern Monolith** yang didukung oleh **Laravel 13** dan **Inertia.js v3**. 
 
-Jangan menggunakan microservices, Kubernetes, atau GraphQL untuk MVP. Prioritaskan struktur sederhana, konsisten, dan mudah dikerjakan dalam waktu terbatas.
+- Seluruh kode frontend dan backend berada dalam satu kesatuan repository (frontend berada di direktori `resources/js/`).
+- Komunikasi antara server dan browser dijalankan melalui Inertia.js v3 protocol dan Laravel Wayfinder, memberikan pengalaman Single Page Application (SPA) tanpa memerlukan decoupled frontend terpisah, konfigurasi CORS rumit, atau endpoint REST API publik yang redundan.
+- **Batasan**: Jangan merancang decoupled SPA terpisah, Bootstrap 5, Axios, Pinia, microservices, maupun GraphQL untuk MVP.
 
-## 2. Recommended Stack
+## 2. Technology Stack
 
-- Backend: Laravel 13, PHP 8.3+
-- Frontend: Vue 3 + TypeScript + Vite
-- Database: PostgreSQL
-- UI: Bootstrap 5
-- State management: Pinia
-- HTTP client: Axios
-- Authentication: pilih satu mekanisme yang konsisten dengan deployment (Sanctum untuk first-party SPA atau JWT bila memang dibutuhkan). Jangan memasang dua sistem auth tanpa kebutuhan jelas.
-- Redis/Reverb: opsional; tidak wajib untuk MVP single operator/device.
-
-Jika versi paket atau runtime yang tersedia tidak mendukung Laravel 13, verifikasi kompatibilitas sebelum memilih versi lain. Jangan meng-upgrade dependency secara membabi buta.
+- **Backend Framework**: Laravel 13 (PHP 8.3+)
+- **SPA Bridge**: Inertia.js v3 (`inertiajs/inertia-laravel` & `@inertiajs/vue3`)
+- **Frontend Framework**: Vue 3 (Composition API dengan `<script setup lang="ts">`)
+- **Type System & Build Tool**: TypeScript + Vite
+- **Styling**: Tailwind CSS v4 (`@tailwindcss/vite`)
+- **UI Components & Icons**: Reka UI / shadcn-vue primitives, `@lucide/vue`
+- **Type-safe Routing / Actions**: Laravel Wayfinder (`@/actions`, `@/routes`)
+- **Database Engine**: PostgreSQL
+- **Authentication**: Laravel Fortify (memanfaatkan starter kit yang sudah terkonfigurasi pada project)
+- **Code Formatter & Testing**: Laravel Pint, Pest PHP v4, PHPStan
 
 ## 3. High-Level Modules
 
-### Backend domains
-- Identity & Ownership
-- Team Management
-- Player Management
-- Tournament Management
-- Game Setup
-- Live Game State
-- Play & Event Recording
-- Possession Engine
-- Game Clock
-- Statistics
-- Match History & Reports
+### Backend Domains (`app/`)
+- **Identity & Authorization**: Otentikasi Fortify, Laravel Policies untuk isolasi data privat.
+- **Basketball Team Domain**: CRUD master tim bola basket (`basketball_teams`), warna identitas, dan logo.
+- **Player Domain**: Roster pemain master (`players`), nomor jersey unik per tim.
+- **Tournament Domain**: Pengelolaan turnamen dan registrasi tim peserta (`tournament_basketball_teams`).
+- **Game Setup Domain**: Konfigurasi pertandingan reguler dan turnamen, pembuatan snapshot atomik (`game_teams`, `game_players`, `game_officials`).
+- **Live Game & Clock Service**: Sinkronisasi Game Clock server-klien (`clock_remaining_seconds`, `clock_running`, `clock_updated_at`), deteksi kondisi 21 poin & overtime.
+- **Play & Event Recording**: Pencatatan atomik `game_plays` dan `game_events` (Primary Event + Related Events).
+- **Possession Engine**: Evaluasi deterministik perpindahan bola dan pencatatan riwayat perubahan possession.
+- **Statistics Engine**: Kalkulasi agregasi dinamis langsung dari event valid.
+- **Match History & Reports**: Penyajian data historis dan box score.
 
-### Frontend areas
-- Authentication
-- Dashboard
-- Teams
-- Players
-- Tournaments
-- Game Setup
-- Live Game
-- Match History
-- Match Detail/Report
+### Frontend Pages (`resources/js/pages/`)
+- `auth/`: Login, Register, Forgot Password (bawaan starter kit).
+- `Dashboard.vue`: Ringkasan aktivitas dan akses cepat.
+- `basketball-teams/`: Index, Create, Edit, dan Kelola Roster Pemain.
+- `tournaments/`: Index, Create, Detail, dan Pendaftaran Tim Peserta.
+- `games/`:
+  - `CreateRegularGame.vue`: Setup pertandingan reguler (tim tersimpan / sementara).
+  - `CreateTournamentGame.vue`: Setup pertandingan dari tim peserta turnamen.
+  - `LiveGame.vue`: Antarmuka operator live (Scoreboard, Clock, Possession, 4 Aksi Utama, Shot Chart, Action Log, Dialog Konfirmasi Kemenangan 21 Poin/Overtime).
+  - `MatchReport.vue`: Match Report & Printable Statistics (Match Summary, Team Comparison, Player Box Score 12 metrik, Shot Chart, Print Preview, dan browser A4 Print/Save as PDF).
+- `history/`: Daftar riwayat pertandingan masa lalu.
 
-## 4. Backend Layering
+## 4. Backend Layering & Structure
 
-Pola yang disarankan:
-- Controllers: HTTP request/response, validasi request dasar.
-- Form Requests: validasi input.
-- Policies: ownership authorization.
-- Services/Actions: use case seperti CreateGame, RecordPlay, CorrectEvent, ChangePossession.
-- Domain rules: scoring, possession transitions, statistics.
-- Models: relasi dan persistence.
-- Resources/DTOs: response API yang konsisten.
+Pola arsitektur backend diatur dalam layer yang bersih:
+- **Controllers** (`app/Http/Controllers/`): Menerima HTTP request, memanggil service/action, dan mengembalikan `Inertia::render()` atau response redirect.
+- **Form Requests** (`app/Http/Requests/`): Menangani validasi input secara ketat.
+- **Policies** (`app/Policies/`): Memeriksa kepemilikan data (`user_id` atau `created_by`) sebelum mengizinkan aksi.
+- **Actions / Services** (`app/Actions/` atau `app/Services/`):
+  - `CreateGameAction`: Menjalankan transaksi setup game beserta snapshot.
+  - `RecordPlayAction`: Menyimpan Play, Primary Event, Related Events, dan memicu kalkulasi skor/possession.
+  - `PossessionEngine`: Menentukan aturan perpindahan possession.
+  - `StatisticsCalculator`: Menghitung agregasi angka pemain dan tim.
+- **Models** (`app/Models/`): Definisi relasi Eloquent, casts, dan scope kepemilikan.
 
-Jangan menaruh seluruh business logic pada controller atau komponen Vue.
+## 5. Live Game Processing Architecture
 
-## 5. Live Game Processing
+Alur eksekusi saat operator mencatat suatu `Play`:
+1. Request dikirim dari Vue via Inertia router / Wayfinder action.
+2. Form Request memvalidasi pemain, tim, shot value, jenis aksi, dan koordinat.
+3. Policy memverifikasi kepemilikan `games.created_by = auth()->id()`.
+4. Eksekusi `DB::transaction`:
+   - Buat baris `game_plays` dengan urutan `sequence_number` berikutnya.
+   - Buat baris `game_events` untuk `PRIMARY` (`event_role = 'PRIMARY'`, `event_type = 'MADE'|'MISSED'|'FOUL'|'TURNOVER'`).
+   - Buat baris `game_events` untuk related actions (jika ada, `event_role = 'ASSIST'|'REBOUND'|'STEAL'`, `event_type = NULL`).
+   - Jika aksi `MADE`: tambahkan skor pada `game_teams`.
+   - Jalankan `PossessionEngine`: jika hasil aksi deterministik, perbarui `games.possession_game_team_id` dan rekam ke `game_possession_changes`.
+   - Periksa aturan skor: jika skor tim mencapai $\ge 21$ pada waktu reguler, set flag indikator kondisi kemenangan.
+5. Kembalikan response Inertia terbaru ke klien.
 
-Saat menerima Play:
-1. Autentikasi user.
-2. Validasi ownership Game.
-3. Validasi status Game dan periode.
-4. Validasi pemain/tim berada pada roster game.
-5. Validasi jenis action dan subjenis.
-6. Buat Play dan event terkait dalam transaksi.
-7. Hitung dampak skor.
-8. Hitung transisi possession jika deterministik.
-9. Simpan possession change.
-10. Kembalikan scoreboard, possession, dan Play terbaru.
+## 6. Game Clock Architecture
 
-Gunakan idempotency key atau request identifier agar retry tidak membuat Play duplikat.
+- **Penyimpanan State Server**:
+  - Kolom `clock_remaining_seconds` (sisa waktu saat terakhir diubah).
+  - Kolom `clock_running` (true jika waktu sedang berjalan).
+  - Kolom `clock_updated_at` (timestamp waktu server saat start atau pause ditekan).
+- **Penghitungan di Sisi Klien (Frontend)**:
+  - Frontend menjalankan `requestAnimationFrame` atau timer lokal murni untuk rendering visual countdown.
+  - Sisa waktu aktual dihitung dari rumus:
+    $$\text{sisa\_waktu} = \text{clock\_remaining\_seconds} - (\text{now}() - \text{clock\_updated\_at})$$
+  - Saat browser di-reload atau koneksi terputus, komponen Vue memuat nilai terbaru dari server dan langsung melanjutkan perhitungan countdown secara mulus tanpa kehilangan presisi waktu.
+  - **Efisiensi**: Sistem tidak memerlukan request HTTP atau penyimpanan ke database setiap detik. Database hanya di-update saat tombol Start, Pause, atau Period Switch ditekan.
 
-## 6. Game Clock
+## 7. Possession Engine Architecture
 
-- Backend menyimpan waktu dasar dan timestamp transisi.
-- Frontend menghitung tampilan countdown dari state yang diterima.
-- Pada pause, backend menghitung sisa waktu dan menyimpan state.
-- Pada reload, frontend meminta state terbaru.
-- Jangan mengandalkan setInterval browser sebagai sumber waktu resmi.
-- Shot Clock tidak diimplementasikan.
+Logika possession dipusatkan dalam satu service backend (`PossessionEngine`):
+- **Input**: Tim offense saat ini, tipe event, subjenis event, tim pelaku, tim lawan, dan event detail (seperti tim rebounder).
+- **Aturan Deterministik**:
+  - Made Field Goal $\rightarrow$ Possession beralih ke lawan.
+  - Turnover $\rightarrow$ Possession beralih ke lawan.
+  - Offensive Foul $\rightarrow$ Possession beralih ke lawan (tanpa mencatat duplikasi turnover).
+  - Defensive Rebound $\rightarrow$ Possession beralih ke tim rebounder.
+  - Offensive Rebound $\rightarrow$ Possession tetap pada tim rebounder.
+- **Aturan Non-Deterministik**:
+  - Defensive Foul, situasi Free Throw teknis, atau Missed Shot tanpa rebound tidak memicu perubahan otomatis; sistem menunggu aksi berikutnya atau koreksi manual operator melalui tombol Kiri/Kanan.
 
-## 7. Possession Engine
+## 8. Statistics Architecture
 
-Buat satu service/domain component untuk aturan possession. Jangan menyalin aturan ke beberapa controller atau komponen frontend.
+- Statistik tidak diduplikasi ke dalam tabel cache statis pada MVP.
+- Seluruh metrik diturunkan secara langsung melalui query agregasi SQL / Eloquent dari baris `game_events` yang valid (`voided_at IS NULL`).
+- **Konsistensi**: Jika suatu event dibatalkan (*voided*) atau dikoreksi oleh operator, pemanggilan query berikutnya secara otomatis menghasilkan angka statistik yang benar dan akurat tanpa risiko inkonsistensi cache.
 
-Input:
-- Possession saat ini.
-- Action dan subjenis.
-- Tim/pemain pelaku.
-- Related action (misalnya rebound).
-- Konteks free throw/foul.
-- Aturan kompetisi.
+## 9. Keamanan & Proteksi IDOR
 
-Output:
-- Possession baru atau tidak berubah.
-- Sumber perubahan.
-- Alasan.
-- Apakah perlu konfirmasi operator.
-
-Jika hasil tidak deterministik, jangan menebak. Minta operator memilih atau mengonfirmasi.
-
-## 8. Statistics Engine
-
-- Statistik diturunkan dari event valid.
-- Buat service/query terpisah.
-- Pastikan event related tidak menyebabkan penghitungan ganda.
-- Pisahkan FGM/FGA dari FTM/FTA.
-- Shot chart hanya menggunakan event shot dengan koordinat valid.
-- Koreksi/void harus memperbarui hasil agregasi.
-
-## 9. Security
-
-- Gunakan Policies/Gates untuk semua model privat.
-- Query harus di-scope berdasarkan owner.
-- Validasi relasi lintas owner.
-- Jangan mempercayai `user_id` dari request body; ambil dari user terautentikasi.
-- Uji akses ID milik user lain (IDOR).
-- Simpan audit perubahan penting.
-
-## 10. Realtime
-
-MVP dapat menggunakan polling ringan atau refresh state bila hanya satu operator.
-
-Tambahkan Laravel Reverb/WebSocket ketika dibutuhkan:
-- scoreboard publik/live di layar lain;
-- beberapa operator;
-- dashboard penonton;
-- sinkronisasi lintas perangkat.
-
-Jangan menambahkan Redis/Reverb hanya karena tersedia jika belum dibutuhkan.
+- Tidak mempercayai `user_id` atau `created_by` dari payload request. Seluruh mutasi data mengaitkan pemilik langsung dari `auth()->id()`.
+- Semua route dilindungi middleware `auth` dan Policy kepemilikan.
+- Verifikasi ketat memastikan `game_teams`, `game_players`, dan `game_events` yang dimanipulasi benar-benar merupakan anggota dari `game_id` yang bersangkutan.
