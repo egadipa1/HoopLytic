@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
@@ -49,5 +50,45 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * Get the basketball teams owned by this user.
+     *
+     * @return HasMany<BasketballTeam, $this>
+     */
+    public function basketballTeams(): HasMany
+    {
+        return $this->hasMany(BasketballTeam::class);
+    }
+
+    /**
+     * Get the tournaments created by this user.
+     *
+     * @return HasMany<Tournament, $this>
+     */
+    public function tournaments(): HasMany
+    {
+        return $this->hasMany(Tournament::class, 'created_by');
+    }
+
+    /**
+     * Get the games created by this user.
+     *
+     * @return HasMany<Game, $this>
+     */
+    public function games(): HasMany
+    {
+        return $this->hasMany(Game::class, 'created_by');
+    }
+
+    /**
+     * Get the officials registered by this user.
+     *
+     * @return HasMany<Official, $this>
+     */
+    public function officials(): HasMany
+    {
+        return $this->hasMany(Official::class);
     }
 }
