@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -22,9 +23,17 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['basketball_team_id', 'jersey_number', 'deleted_at']);
             $table->index('basketball_team_id');
         });
+
+        // Enforce unique jersey number per team for active players only (deleted_at IS NULL)
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('CREATE UNIQUE INDEX players_team_jersey_unique ON players (basketball_team_id, jersey_number) WHERE deleted_at IS NULL');
+        } else {
+            Schema::table('players', function (Blueprint $table) {
+                $table->unique(['basketball_team_id', 'jersey_number']);
+            });
+        }
     }
 
     /**
@@ -32,6 +41,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('DROP INDEX IF EXISTS players_team_jersey_unique');
+        }
+
         Schema::dropIfExists('players');
     }
 };
