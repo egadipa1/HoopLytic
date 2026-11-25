@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use Database\Factories\BasketballTeamFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -11,7 +13,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class BasketballTeam extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<BasketballTeamFactory> */
+    use HasFactory, SoftDeletes;
 
     /**
      * The table associated with the model.
