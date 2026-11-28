@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Enums\GameMode;
 use App\Enums\GameStatus;
+use Database\Factories\GameFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +15,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Game extends Model
 {
+    /** @use HasFactory<GameFactory> */
+    use HasFactory;
+
     /**
      * The table associated with the model.
      *
