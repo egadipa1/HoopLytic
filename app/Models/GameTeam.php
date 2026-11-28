@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use Database\Factories\GameTeamFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GameTeam extends Model
 {
+    /** @use HasFactory<GameTeamFactory> */
+    use HasFactory;
+
     /**
      * The table associated with the model.
      *
