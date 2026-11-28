@@ -2,11 +2,16 @@
 
 namespace App\Models;
 
+use Database\Factories\GameOfficialFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class GameOfficial extends Model
 {
+    /** @use HasFactory<GameOfficialFactory> */
+    use HasFactory;
+
     /**
      * The table associated with the model.
      *
