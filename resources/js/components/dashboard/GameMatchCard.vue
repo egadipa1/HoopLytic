@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { Link } from '@inertiajs/vue3';
 import { Clock, MapPin } from '@lucide/vue';
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
+import { live } from '@/routes/games';
 import type { DashboardGameSummary } from '@/types';
 
 const props = defineProps<{
@@ -52,7 +54,8 @@ const statusClass = computed(() => {
 </script>
 
 <template>
-    <div
+    <Link
+        :href="live({ game: game.id })"
         class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-foreground/20"
     >
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -157,5 +160,5 @@ const statusClass = computed(() => {
                 {{ [game.venue, game.court].filter(Boolean).join(' • ') }}
             </span>
         </div>
-    </div>
+    </Link>
 </template>
