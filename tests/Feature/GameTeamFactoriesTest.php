@@ -272,3 +272,19 @@ test('duplicate side inserted directly is rejected by database unique constraint
         'team_name_snapshot' => 'Direct Insert Team',
     ]))->toThrow(UniqueConstraintViolationException::class);
 });
+
+test('secondary_color_snapshot is synced from master BasketballTeam and null for temporary teams', function () {
+    $masterTeam = BasketballTeam::factory()->create([
+        'primary_color' => '#112233',
+        'secondary_color' => '#AABBCC',
+        'logo' => 'logos/master.png',
+    ]);
+
+    $fromMaster = GameTeam::factory()->fromBasketballTeam($masterTeam)->create();
+    $temporary = GameTeam::factory()->temporary()->create();
+
+    expect($fromMaster->team_color_snapshot)->toBe('#112233')
+        ->and($fromMaster->secondary_color_snapshot)->toBe('#AABBCC')
+        ->and($fromMaster->logo_snapshot)->toBe('logos/master.png')
+        ->and($temporary->secondary_color_snapshot)->toBeNull();
+});

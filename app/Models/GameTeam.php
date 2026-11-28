@@ -32,6 +32,7 @@ class GameTeam extends Model
         'team_name_snapshot',
         'short_name_snapshot',
         'team_color_snapshot',
+        'secondary_color_snapshot',
         'logo_snapshot',
         'coach_name_snapshot',
         'final_score',

@@ -41,6 +41,7 @@ class GameTeamFactory extends Factory
             'team_name_snapshot' => null,
             'short_name_snapshot' => null,
             'team_color_snapshot' => null,
+            'secondary_color_snapshot' => null,
             'logo_snapshot' => null,
             'coach_name_snapshot' => null,
             'final_score' => 0,
@@ -158,6 +159,7 @@ class GameTeamFactory extends Factory
                 $gameTeam->team_name_snapshot ??= $team->name;
                 $gameTeam->short_name_snapshot ??= $team->short_name;
                 $gameTeam->team_color_snapshot ??= $team->primary_color;
+                $gameTeam->secondary_color_snapshot ??= $team->secondary_color;
                 $gameTeam->logo_snapshot ??= $team->logo;
 
                 return;

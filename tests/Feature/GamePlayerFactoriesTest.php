@@ -285,8 +285,8 @@ test('master player from matching basketball team aligns cleanly and mismatched 
     $teamA = BasketballTeam::factory()->create();
     $teamB = BasketballTeam::factory()->create();
 
-    $playerA = Player::factory()->for($teamA)->create();
-    $playerB = Player::factory()->for($teamB)->create();
+    $playerA = Player::factory()->for($teamA)->create(['jersey_number' => '10']);
+    $playerB = Player::factory()->for($teamB)->create(['jersey_number' => '20']);
 
     $gameTeamA = GameTeam::factory()->fromBasketballTeam($teamA)->create();
 

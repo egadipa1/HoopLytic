@@ -5,6 +5,7 @@
 2. `created_by` / `user_id` wajib divalidasi backend pada semua operasi (lewat Laravel Policy).
 3. Data child (roster, game, play, event) harus selalu terverifikasi terhubung ke user yang sah.
 4. Jangan pernah mengandalkan filter antarmuka frontend untuk keamanan data.
+5. Penghapusan akun `User` tetap mempertahankan riwayat pertandingan (`games`, `game_plays`, `game_possession_changes`) melalui kolom pencatat `created_by` yang nullable (`nullOnDelete()`), sementara relasi ke master data yang ikut terhapus diputus secara aman (`nullOnDelete()`) tanpa menghapus snapshot pertandingan.
 
 ## 2. Regular Game dan Tournament Game
 
@@ -174,9 +175,9 @@ Snapshot menjadi sumber kebenaran tunggal untuk tampilan riwayat dan laporan per
   8. Total Rebounds (REB = OREB + DREB)
   9. Assists (AST)
   10. Steals (STL)
-  11. Turnovers (TO): Turnover langsung + Offensive Foul
+  11. Turnovers (TO): `event_type = 'TURNOVER'` (*Offensive Foul* dihitung sebagai PF dan tidak dihitung sebagai TO)
   12. Personal Fouls (PF)
-- **Team Statistics**: Perbandingan agregasi total metrik di atas antara kedua tim.
+- **Team Statistics**: Perbandingan agregasi total metrik di atas antara kedua tim, dengan **Team Fouls** hanya menghitung `Personal Foul` dan `Offensive Foul` (tidak termasuk `Technical Foul` dan `Unsportsmanlike Foul`).
 - **Match Report & Cetak**: Laporan statistik pertandingan resmi dapat dicetak dan disimpan sebagai PDF via browser pada kertas A4 dengan layout profesional. Event yang di-void secara otomatis langsung terefleksi pada laporan terkini.
 
 ## 12. Koreksi dan Audit Trail

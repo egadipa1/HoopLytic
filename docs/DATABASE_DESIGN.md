@@ -24,7 +24,6 @@
 - `name` (varchar)
 - `email` (varchar, unique)
 - `password` (varchar)
-- `photo` (varchar, nullable)
 - `current_team_id` (bigint, nullable) — *kolom workspace starter kit*
 - `timestamps`
 
@@ -97,7 +96,7 @@
 
 ### games
 - `id` (bigint, primary key)
-- `created_by` (bigint, FK `users.id`, on delete cascade)
+- `created_by` (bigint, nullable, FK `users.id`, on delete set null)
 - `tournament_id` (bigint, nullable, FK `tournaments.id`, on delete set null)
 - `game_number` (varchar, nullable)
 - `competition_name` (varchar, nullable)
@@ -134,14 +133,15 @@
 - `basketball_team_id` (bigint, nullable, FK `basketball_teams.id`, on delete set null)
 - `side` (varchar, `'A'` atau `'B'`)
 - `team_name_snapshot` (varchar)
-- `short_name_snapshot` (varchar, nullable)
-- `team_color_snapshot` (varchar)
+- `short_name_snapshot` (varchar, max 5, nullable)
+- `team_color_snapshot` (varchar — warna primer)
+- `secondary_color_snapshot` (varchar, nullable — warna sekunder)
 - `logo_snapshot` (varchar, nullable)
 - `coach_name_snapshot` (varchar, nullable)
 - `final_score` (integer, default 0)
 - `timestamps`
 
-*Constraint*: `unique(game_id, side)`. Setiap game memiliki tepat 2 baris `game_teams`.
+*Constraint*: `unique(game_id, side)`, `unique(game_id, basketball_team_id)` saat `basketball_team_id IS NOT NULL`. Setiap game memiliki tepat 2 baris `game_teams`.
 
 ### game_players
 *(Snapshot Pemain pada Pertandingan)*
@@ -157,7 +157,7 @@
 - `is_active` (boolean, default true)
 - `timestamps`
 
-*Constraint*: `unique(game_team_id, jersey_number_snapshot)`
+*Constraint*: `unique(game_team_id, jersey_number_snapshot)`, `unique(game_team_id, player_id)` saat `player_id IS NOT NULL`
 
 ### game_officials
 *(Snapshot Petugas Pertandingan)*
@@ -169,6 +169,8 @@
 - `role` (varchar — `'Crew Chief'`, `'Umpire'`, dll)
 - `shirt_number` (varchar, nullable)
 - `timestamps`
+
+*Constraint*: `unique(game_id, official_id)` saat `official_id IS NOT NULL`
 
 ### game_periods
 - `id` (bigint, primary key)
@@ -196,7 +198,7 @@
 - `possession_before_game_team_id` (bigint, nullable, FK `game_teams.id`)
 - `possession_after_game_team_id` (bigint, nullable, FK `game_teams.id`)
 - `idempotency_key` (varchar(64), nullable)
-- `created_by` (bigint, FK `users.id`)
+- `created_by` (bigint, nullable, FK `users.id`, on delete set null)
 - `created_at` (timestamp with time zone, default `now()`)
 - `voided_at` (timestamp with time zone, nullable)
 - `correction_reason` (text, nullable)
@@ -206,8 +208,8 @@
 ### game_events
 - `id` (bigint, primary key)
 - `play_id` (bigint, FK `game_plays.id`, on delete cascade)
-- `game_team_id` (bigint, nullable, FK `game_teams.id`)
-- `game_player_id` (bigint, nullable, FK `game_players.id`)
+- `game_team_id` (bigint, nullable, FK `game_teams.id`, on delete set null)
+- `game_player_id` (bigint, nullable, FK `game_players.id`, on delete set null)
 - `event_role` (varchar, not null — `'PRIMARY'`, `'ASSIST'`, `'REBOUND'`, `'STEAL'`, `'FOUL_DRAWN'`, `'FREE_THROW'`, `'OTHER_DETAIL'`)
 - `event_type` (varchar, nullable — `'MADE'`, `'MISSED'`, `'FOUL'`, `'TURNOVER'`, `NULL`)
 - `event_subtype` (varchar, nullable — misal `'Jump Shot'`, `'Layup'`, `'Bad Pass'`, `'Personal Foul'`)
@@ -240,11 +242,13 @@ CHECK (court_y IS NULL OR (court_y >= 0 AND court_y <= 100))
 - `id` (bigint, primary key)
 - `game_id` (bigint, FK `games.id`, on delete cascade)
 - `play_id` (bigint, nullable, FK `game_plays.id`, on delete cascade)
-- `from_game_team_id` (bigint, nullable, FK `game_teams.id`)
-- `to_game_team_id` (bigint, nullable, FK `game_teams.id`)
+- `game_period_id` (bigint, nullable, FK `game_periods.id`, on delete set null)
+- `clock_seconds` (integer, nullable)
+- `from_game_team_id` (bigint, nullable, FK `game_teams.id`, on delete set null)
+- `to_game_team_id` (bigint, nullable, FK `game_teams.id`, on delete set null)
 - `change_source` (varchar — `'AUTOMATIC'`, `'MANUAL'`, `'INITIAL'`, `'PERIOD_RULE'`)
 - `reason` (varchar, nullable)
-- `created_by` (bigint, nullable, FK `users.id`)
+- `created_by` (bigint, nullable, FK `users.id`, on delete set null)
 - `created_at` (timestamp with time zone, default `now()`)
 
 ---
@@ -303,15 +307,16 @@ Sesuai prinsip arsitektur, **tidak ada tabel cache atau denormalisasi statistik*
    - 2PM: `COUNT(*)` where `event_role = 'PRIMARY'` and `event_type = 'MADE'` and `shot_value = 2`
    - 2PA: `COUNT(*)` where `event_role = 'PRIMARY'` and `event_type IN ('MADE', 'MISSED')` and `shot_value = 2`
 5. **Free Throw (FTM / FTA)**:
-   - FTM: `COUNT(*)` where `event_subtype = 'Free Throw Made'`
-   - FTA: `COUNT(*)` where `event_subtype IN ('Free Throw Made', 'Free Throw Missed')`
+   - FTM: `COUNT(*)` where `event_role = 'FREE_THROW'` and (`result = 'MADE'` OR `event_subtype = 'Free Throw Made'`)
+   - FTA: `COUNT(*)` where `event_role = 'FREE_THROW'`
 6. **Rebounds (OREB, DREB, REB)**:
-   - OREB: `COUNT(*)` where `event_role = 'REBOUND'` dan tim pemain rebounder sama dengan tim penembak
-   - DREB: `COUNT(*)` where `event_role = 'REBOUND'` dan tim pemain rebounder adalah tim lawan
+   - OREB: `COUNT(*)` where `event_role = 'REBOUND'` dan tim pemain rebounder sama dengan tim penembak (atau `event_subtype = 'Offensive Rebound'`)
+   - DREB: `COUNT(*)` where `event_role = 'REBOUND'` dan tim pemain rebounder adalah tim lawan (atau `event_subtype = 'Defensive Rebound'`)
    - REB: `OREB + DREB`
 7. **Assists (AST)**: `COUNT(*)` where `event_role = 'ASSIST'`
 8. **Steals (STL)**: `COUNT(*)` where `event_role = 'STEAL'`
-9. **Turnovers (TO)**: `COUNT(*)` where `event_role = 'PRIMARY'` and (`event_type = 'TURNOVER'` OR `event_subtype = 'Offensive Foul'`)
+9. **Turnovers (TO)**: `COUNT(*)` where `event_role = 'PRIMARY'` and `event_type = 'TURNOVER'` (*Offensive Foul* dihitung sebagai PF, bukan TO)
 10. **Personal Fouls (PF)**: `COUNT(*)` where `event_role = 'PRIMARY'` and `event_type = 'FOUL'`
+11. **Team Fouls**: `COUNT(*)` where `event_role = 'PRIMARY'` and `event_type = 'FOUL'` and `event_subtype IN ('Personal Foul', 'Offensive Foul')` (*Technical Foul* dan *Unsportsmanlike Foul* tidak masuk Team Fouls)
 
 Jika terjadi koreksi atau pembatalan event (`voided_at IS NOT NULL`), event tersebut secara instan tereliminasi dari kalkulasi agregat tanpa memerlukan batch recalculation atau pembersihan cache database.
