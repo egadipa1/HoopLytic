@@ -3,12 +3,17 @@
 namespace App\Models;
 
 use App\Enums\PossessionChangeSource;
+use Database\Factories\GamePossessionChangeFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class GamePossessionChange extends Model
 {
+    /** @use HasFactory<GamePossessionChangeFactory> */
+    use HasFactory;
+
     /**
      * The table associated with the model.
      *
