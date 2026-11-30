@@ -47,16 +47,27 @@ import type {
     LiveGameStatistics,
     LiveGameTeam,
     PrimaryActionType,
+    Team,
 } from '@/types';
 
 defineOptions({
-    layout: {
+    layout: (props: { currentTeam?: Team | null }) => ({
         breadcrumbs: [
-            { title: 'Dashboard', href: dashboard() },
-            { title: 'Games', href: gamesIndex() },
+            {
+                title: 'Dashboard',
+                href: props.currentTeam
+                    ? dashboard(props.currentTeam.slug).url
+                    : '/',
+            },
+            {
+                title: 'Games',
+                href: props.currentTeam
+                    ? gamesIndex(props.currentTeam.slug).url
+                    : '#',
+            },
             { title: 'Live Game', href: '#' },
         ],
-    },
+    }),
 });
 
 const props = defineProps<{

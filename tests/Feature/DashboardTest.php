@@ -219,11 +219,10 @@ test('all primary navigation routes render cleanly with user-scoped counts', fun
     Game::factory()->create(['created_by' => $otherUser->id]);
 
     $routes = [
-        ['name' => 'games.index', 'section' => 'games', 'count' => 1],
-        ['name' => 'basketball-teams.index', 'section' => 'teams', 'count' => 1],
-        ['name' => 'players.index', 'section' => 'players', 'count' => 1],
-        ['name' => 'tournaments.index', 'section' => 'tournaments', 'count' => 1],
-        ['name' => 'officials.index', 'section' => 'officials', 'count' => 1],
+        ['name' => 'games.index', 'component' => 'games/Index', 'prop' => 'games', 'count' => 1],
+        ['name' => 'basketball-teams.index', 'component' => 'basketball-teams/Index', 'prop' => 'teams', 'count' => 1],
+        ['name' => 'players.index', 'component' => 'players/Index', 'prop' => 'players', 'count' => 1],
+        ['name' => 'tournaments.index', 'component' => 'tournaments/Index', 'prop' => 'tournaments', 'count' => 1],
     ];
 
     foreach ($routes as $item) {
@@ -231,9 +230,17 @@ test('all primary navigation routes render cleanly with user-scoped counts', fun
             ->get(route($item['name'], ['current_team' => $user->currentTeam->slug]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('SectionOverview')
-                ->where('section', $item['section'])
-                ->where('count', $item['count']),
+                ->component($item['component'])
+                ->has($item['prop'], $item['count']),
             );
     }
+
+    $this->actingAs($user)
+        ->get(route('officials.index', ['current_team' => $user->currentTeam->slug]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('SectionOverview')
+            ->where('section', 'officials')
+            ->where('count', 1),
+        );
 });

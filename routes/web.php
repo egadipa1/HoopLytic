@@ -1,11 +1,15 @@
 <?php
 
+use App\Http\Controllers\BasketballTeamController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GameController;
 use App\Http\Controllers\LiveGameController;
 use App\Http\Controllers\LiveGameLifecycleController;
 use App\Http\Controllers\LiveGamePlayController;
+use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\SectionController;
 use App\Http\Controllers\Teams\TeamInvitationController;
+use App\Http\Controllers\TournamentController;
 use App\Http\Middleware\EnsureTeamMembership;
 use Illuminate\Support\Facades\Route;
 
@@ -17,7 +21,16 @@ Route::prefix('{current_team}')
     ->middleware(['auth', 'verified', EnsureTeamMembership::class])
     ->group(function () {
         Route::get('dashboard', DashboardController::class)->name('dashboard');
-        Route::get('games', [SectionController::class, 'games'])->name('games.index');
+
+        // Games Management & Live Game
+        Route::get('games', [GameController::class, 'index'])->name('games.index');
+        Route::get('games/create', [GameController::class, 'create'])->name('games.create');
+        Route::post('games', [GameController::class, 'store'])->name('games.store');
+        Route::get('games/{game}', [GameController::class, 'show'])->name('games.show');
+        Route::get('games/{game}/edit', [GameController::class, 'edit'])->name('games.edit');
+        Route::patch('games/{game}', [GameController::class, 'update'])->name('games.update');
+        Route::delete('games/{game}', [GameController::class, 'destroy'])->name('games.destroy');
+
         Route::get('games/{game}/live', [LiveGameController::class, 'show'])->name('games.live');
         Route::post('games/{game}/possession', [LiveGameController::class, 'setPossession'])->name('games.possession.store');
 
@@ -32,9 +45,27 @@ Route::prefix('{current_team}')
         Route::post('games/{game}/periods/next', [LiveGameLifecycleController::class, 'startNextPeriod'])->name('games.periods.next');
         Route::post('games/{game}/finish', [LiveGameLifecycleController::class, 'finish'])->name('games.finish');
 
-        Route::get('teams', [SectionController::class, 'basketballTeams'])->name('basketball-teams.index');
-        Route::get('players', [SectionController::class, 'players'])->name('players.index');
-        Route::get('tournaments', [SectionController::class, 'tournaments'])->name('tournaments.index');
+        // Basketball Teams Management
+        Route::get('teams', [BasketballTeamController::class, 'index'])->name('basketball-teams.index');
+        Route::post('teams', [BasketballTeamController::class, 'store'])->name('basketball-teams.store');
+        Route::patch('teams/{basketballTeam}', [BasketballTeamController::class, 'update'])->name('basketball-teams.update');
+        Route::delete('teams/{basketballTeam}', [BasketballTeamController::class, 'destroy'])->name('basketball-teams.destroy');
+
+        // Players Management
+        Route::get('players', [PlayerController::class, 'index'])->name('players.index');
+        Route::post('players', [PlayerController::class, 'store'])->name('players.store');
+        Route::patch('players/{player}', [PlayerController::class, 'update'])->name('players.update');
+        Route::delete('players/{player}', [PlayerController::class, 'destroy'])->name('players.destroy');
+
+        // Tournaments Management
+        Route::get('tournaments', [TournamentController::class, 'index'])->name('tournaments.index');
+        Route::post('tournaments', [TournamentController::class, 'store'])->name('tournaments.store');
+        Route::get('tournaments/{tournament}', [TournamentController::class, 'show'])->name('tournaments.show');
+        Route::patch('tournaments/{tournament}', [TournamentController::class, 'update'])->name('tournaments.update');
+        Route::delete('tournaments/{tournament}', [TournamentController::class, 'destroy'])->name('tournaments.destroy');
+        Route::post('tournaments/{tournament}/participants', [TournamentController::class, 'addParticipant'])->name('tournaments.participants.store');
+        Route::delete('tournaments/{tournament}/participants/{basketballTeam}', [TournamentController::class, 'removeParticipant'])->name('tournaments.participants.destroy');
+
         Route::get('officials', [SectionController::class, 'officials'])->name('officials.index');
     });
 

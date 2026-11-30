@@ -22,4 +22,12 @@ class GamePolicy
     {
         return $game->created_by === $user->id;
     }
+
+    /**
+     * Determine whether the user can delete the game.
+     */
+    public function delete(User $user, Game $game): bool
+    {
+        return $game->created_by === $user->id;
+    }
 }

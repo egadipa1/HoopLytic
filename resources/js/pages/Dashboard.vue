@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/card';
 import { dashboard } from '@/routes';
 import { index as basketballTeamsIndex } from '@/routes/basketball-teams';
-import { index as gamesIndex } from '@/routes/games';
+import { create as gamesCreate, index as gamesIndex } from '@/routes/games';
 import { index as officialsIndex } from '@/routes/officials';
 import { index as playersIndex } from '@/routes/players';
 import { index as tournamentsIndex } from '@/routes/tournaments';
@@ -71,6 +71,9 @@ const teamSlug = computed(() => page.props.currentTeam?.slug);
 
 const gamesHref = computed(() =>
     teamSlug.value ? gamesIndex(teamSlug.value).url : '#',
+);
+const createGameHref = computed(() =>
+    teamSlug.value ? gamesCreate(teamSlug.value).url : '#',
 );
 const teamsHref = computed(() =>
     teamSlug.value ? basketballTeamsIndex(teamSlug.value).url : '#',
@@ -128,7 +131,7 @@ function tournamentStatusClass(status: DashboardTournamentSummary['status']) {
 
             <div class="flex flex-wrap items-center gap-2">
                 <Button as-child>
-                    <Link :href="gamesHref">
+                    <Link :href="createGameHref">
                         <Plus class="size-4" />
                         Create Game
                     </Link>
