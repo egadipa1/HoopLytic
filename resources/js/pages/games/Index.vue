@@ -7,6 +7,7 @@ import {
     MapPin,
     Play,
     Plus,
+    Target,
     Trash2,
 } from '@lucide/vue';
 import { ref } from 'vue';
@@ -27,6 +28,7 @@ import {
     edit as editGame,
     index as gamesIndex,
     live as liveGame,
+    shotZoneReport,
     show as showGame,
 } from '@/routes/games';
 import type { Team } from '@/types';
@@ -132,12 +134,20 @@ function confirmDelete(): void {
                     launch the Live Game scorer console.
                 </p>
             </div>
-            <Button as-child>
-                <Link :href="createGame()">
-                    <Plus class="size-4" />
-                    + Create Game
-                </Link>
-            </Button>
+            <div class="flex flex-wrap items-center gap-2">
+                <Button variant="outline" as-child>
+                    <Link :href="shotZoneReport()">
+                        <Target class="size-4" />
+                        Shot Zone Report
+                    </Link>
+                </Button>
+                <Button as-child>
+                    <Link :href="createGame()">
+                        <Plus class="size-4" />
+                        + Create Game
+                    </Link>
+                </Button>
+            </div>
         </div>
 
         <!-- Status Filter -->

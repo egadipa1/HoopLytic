@@ -35,6 +35,7 @@ Route::prefix('{current_team}')
         Route::get('games/{game}/live', [LiveGameController::class, 'show'])->name('games.live');
         Route::get('games/{game}/report', [GameReportController::class, 'show'])->name('games.report');
         Route::get('games/{game}/report/export', [GameReportController::class, 'exportCsv'])->name('games.report.export');
+        Route::get('shot-zone-report', [GameReportController::class, 'shotZoneReport'])->name('games.shot-zone-report');
         Route::post('games/{game}/possession', [LiveGameController::class, 'setPossession'])->name('games.possession.store');
 
         Route::post('games/{game}/plays', [LiveGamePlayController::class, 'store'])->name('games.plays.store');

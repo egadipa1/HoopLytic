@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\Game;
+use App\Models\GameOfficial;
 use App\Models\GamePeriod;
 use App\Models\GamePlayer;
 use App\Models\GameTeam;
@@ -39,6 +40,7 @@ class GameReportController extends Controller
                 ->orderByDesc('is_starter')
                 ->orderBy('jersey_number_snapshot')
                 ->orderBy('id'),
+            'gameOfficials' => fn ($query) => $query->orderBy('id'),
             'gamePeriods' => fn ($query) => $query->orderBy('period_number'),
         ]);
 
@@ -47,6 +49,7 @@ class GameReportController extends Controller
         $periodIdFilter = $request->query('period_id') ? (int) $request->query('period_id') : null;
 
         $statistics = $statisticsService->getGameStatistics($game);
+        $matchComparison = $statisticsService->getMatchComparison($game);
         $shotChart = $statisticsService->getShotChartAnalytics(
             game: $game,
             gameTeamId: $teamIdFilter,
@@ -93,6 +96,12 @@ class GameReportController extends Controller
                 'periodsCount' => $game->periods_count,
                 'isOvertime' => $game->is_overtime,
                 'targetScore' => $game->target_score,
+                'officials' => $game->gameOfficials->map(fn (GameOfficial $official): array => [
+                    'id' => $official->id,
+                    'name' => $official->name_snapshot,
+                    'role' => $official->role,
+                    'shirtNumber' => $official->shirt_number,
+                ])->values()->all(),
             ],
             'teams' => [
                 'A' => $teamsPayload->get('A'),
@@ -106,6 +115,7 @@ class GameReportController extends Controller
             ])->values()->all(),
             'outcome' => $outcome,
             'statistics' => $statistics,
+            'matchComparison' => $matchComparison,
             'shotChart' => $shotChart,
             'filters' => [
                 'team_id' => $teamIdFilter,
@@ -302,6 +312,7 @@ class GameReportController extends Controller
                 fputcsv($handle, [
                     'Team',
                     'Player',
+                    'Jersey Number',
                     'Period',
                     'Shot Result',
                     'Shot Value',
@@ -318,7 +329,8 @@ class GameReportController extends Controller
 
                     fputcsv($handle, [
                         $shot['team_name'],
-                        ($shot['jersey_number'] !== null ? "#{$shot['jersey_number']} " : '').$shot['player_name'],
+                        $shot['player_name'],
+                        $shot['jersey_number'] ?? '',
                         $periodLabel,
                         $shot['result'],
                         $shot['shot_value'],
@@ -333,6 +345,61 @@ class GameReportController extends Controller
             fclose($handle);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Display the dedicated Shot Zone Performance Report (single-game or multi-game aggregation).
+     */
+    public function shotZoneReport(
+        Request $request,
+        string $currentTeam,
+        StatisticsService $statisticsService,
+    ): Response {
+        $workspace = $this->resolveWorkspace($currentTeam);
+
+        $workspaceGames = Game::query()
+            ->forWorkspace($workspace->id)
+            ->with(['gameTeams' => fn ($q) => $q->orderBy('side')])
+            ->orderByDesc('id')
+            ->get();
+
+        $requestedIds = $request->query('game_ids');
+        $selectedGameIds = is_array($requestedIds)
+            ? array_values(array_filter(array_map('intval', $requestedIds)))
+            : [];
+
+        if ($selectedGameIds === [] && $request->query('game_id')) {
+            $selectedGameIds = [(int) $request->query('game_id')];
+        }
+
+        if ($selectedGameIds === [] && $workspaceGames->isNotEmpty()) {
+            $selectedGameIds = [$workspaceGames->first()->id];
+        }
+
+        $selectedGames = $workspaceGames->whereIn('id', $selectedGameIds)->values();
+        $shotChart = $statisticsService->getMultiGameShotChartAnalytics(
+            $selectedGames->pluck('id')->all(),
+            $workspace->id,
+        );
+
+        return Inertia::render('games/ShotZoneReport', [
+            'games' => $workspaceGames->map(function (Game $g): array {
+                $teamA = $g->gameTeams->firstWhere('side', 'A');
+                $teamB = $g->gameTeams->firstWhere('side', 'B');
+
+                return [
+                    'id' => $g->id,
+                    'competitionName' => $g->competition_name ?? ($g->game_mode->value === 'TOURNAMENT' ? 'Tournament Match' : 'Regular Match'),
+                    'status' => $g->status->value,
+                    'teamAName' => $teamA?->team_name_snapshot ?? 'Team A',
+                    'teamBName' => $teamB?->team_name_snapshot ?? 'Team B',
+                    'scoreA' => (int) ($teamA?->final_score ?? 0),
+                    'scoreB' => (int) ($teamB?->final_score ?? 0),
+                ];
+            })->values()->all(),
+            'selectedGameIds' => $selectedGames->pluck('id')->all(),
+            'shotChart' => $shotChart,
         ]);
     }
 }

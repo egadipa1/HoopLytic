@@ -6,6 +6,7 @@ use App\Enums\EventRole;
 use App\Enums\EventType;
 use App\Models\Game;
 use App\Models\GameEvent;
+use App\Models\GamePlay;
 use App\Models\GamePlayer;
 use App\Models\GameTeam;
 use Illuminate\Support\Collection;
@@ -347,6 +348,158 @@ class StatisticsCalculator
                 'unlocated_shots_count' => $unlocatedCount,
                 'most_attempted_zone' => $mostAttemptedZone,
                 'highest_fg_pct_zone' => $highestFgZone,
+            ],
+        ];
+    }
+
+    /**
+     * Calculate match comparison metrics (Scoring Breakdown & Game Performance) from active plays and events.
+     *
+     * @param  iterable<int, GamePlay>  $plays
+     * @param  iterable<int, GameEvent>  $events
+     * @return array<string, mixed>
+     */
+    public function calculateMatchComparison(Game $game, iterable $plays, iterable $events): array
+    {
+        $teamA = $game->gameTeams->firstWhere('side', 'A');
+        $teamB = $game->gameTeams->firstWhere('side', 'B');
+
+        if ($teamA === null || $teamB === null) {
+            return [
+                'scoring_breakdown' => [],
+                'game_performance' => [],
+            ];
+        }
+
+        $activePlays = ($plays instanceof Collection ? $plays : collect($plays))
+            ->filter(fn (GamePlay $p): bool => $p->voided_at === null)
+            ->sortBy([['sequence_number', 'asc'], ['id', 'asc']])
+            ->values();
+
+        $activeEvents = $this->filterActiveEvents($events);
+        $eventsByPlayId = $activeEvents->groupBy('play_id');
+        $playersById = $game->gameTeams
+            ->flatMap(fn (GameTeam $t) => $t->gamePlayers)
+            ->keyBy('id');
+
+        $paintZones = ['Restricted Area', 'Left Paint', 'Right Paint'];
+        $paintPts = ['A' => 0, 'B' => 0];
+        $benchPts = ['A' => 0, 'B' => 0];
+        $ptsFromTurnovers = ['A' => 0, 'B' => 0];
+        $secondChancePts = ['A' => 0, 'B' => 0];
+
+        foreach ($activeEvents as $event) {
+            $side = $event->game_team_id === $teamA->id ? 'A' : ($event->game_team_id === $teamB->id ? 'B' : null);
+            if ($side === null || $event->points_awarded <= 0) {
+                continue;
+            }
+
+            /** @var GamePlayer|null $player */
+            $player = $event->game_player_id !== null ? $playersById->get($event->game_player_id) : null;
+            if ($player !== null && ! $player->is_starter) {
+                $benchPts[$side] += (int) $event->points_awarded;
+            }
+
+            if (
+                $event->event_role === EventRole::Primary
+                && $event->event_type === EventType::Made
+                && ! in_array($event->event_subtype, self::FREE_THROW_SUBTYPES, true)
+                && $event->court_x !== null
+                && $event->court_y !== null
+            ) {
+                $zone = $this->classifyShotZone((float) $event->court_x, (float) $event->court_y);
+                if (in_array($zone, $paintZones, true)) {
+                    $paintPts[$side] += (int) $event->points_awarded;
+                }
+            }
+        }
+
+        $biggestLead = ['A' => 0, 'B' => 0];
+        $biggestRun = ['A' => 0, 'B' => 0];
+        $currentRunSide = null;
+        $currentRunPoints = 0;
+        $leadChanges = 0;
+        $timesTied = 0;
+        $previousLeader = null;
+        $pendingTurnoverBeneficiarySide = null;
+        $pendingOrebSide = null;
+
+        foreach ($activePlays as $play) {
+            $playEvents = $eventsByPlayId->get($play->id, collect());
+            $playScoreA = (int) $play->score_team_a_after - (int) $play->score_team_a_before;
+            $playScoreB = (int) $play->score_team_b_after - (int) $play->score_team_b_before;
+
+            if ($playScoreA > 0) {
+                if ($pendingTurnoverBeneficiarySide === 'A') {
+                    $ptsFromTurnovers['A'] += $playScoreA;
+                }
+                if ($pendingOrebSide === 'A') {
+                    $secondChancePts['A'] += $playScoreA;
+                }
+                $currentRunPoints = $currentRunSide === 'A' ? $currentRunPoints + $playScoreA : $playScoreA;
+                $currentRunSide = 'A';
+                $biggestRun['A'] = max($biggestRun['A'], $currentRunPoints);
+                $pendingTurnoverBeneficiarySide = null;
+                $pendingOrebSide = null;
+            } elseif ($playScoreB > 0) {
+                if ($pendingTurnoverBeneficiarySide === 'B') {
+                    $ptsFromTurnovers['B'] += $playScoreB;
+                }
+                if ($pendingOrebSide === 'B') {
+                    $secondChancePts['B'] += $playScoreB;
+                }
+                $currentRunPoints = $currentRunSide === 'B' ? $currentRunPoints + $playScoreB : $playScoreB;
+                $currentRunSide = 'B';
+                $biggestRun['B'] = max($biggestRun['B'], $currentRunPoints);
+                $pendingTurnoverBeneficiarySide = null;
+                $pendingOrebSide = null;
+            }
+
+            foreach ($playEvents as $ev) {
+                if ($ev->event_role === EventRole::Primary && $ev->event_type === EventType::Turnover) {
+                    $pendingTurnoverBeneficiarySide = $ev->game_team_id === $teamA->id ? 'B' : 'A';
+                    $pendingOrebSide = null;
+                } elseif ($ev->event_role === EventRole::Rebound) {
+                    $isOreb = strtolower(trim((string) $ev->event_subtype)) === 'offensive rebound';
+                    if ($isOreb) {
+                        $pendingOrebSide = $ev->game_team_id === $teamA->id ? 'A' : ($ev->game_team_id === $teamB->id ? 'B' : null);
+                    } else {
+                        $pendingOrebSide = null;
+                        $pendingTurnoverBeneficiarySide = null;
+                    }
+                }
+            }
+
+            $diff = (int) $play->score_team_a_after - (int) $play->score_team_b_after;
+            if ($diff > 0) {
+                $biggestLead['A'] = max($biggestLead['A'], $diff);
+                if ($previousLeader === 'B') {
+                    $leadChanges++;
+                }
+                $previousLeader = 'A';
+            } elseif ($diff < 0) {
+                $biggestLead['B'] = max($biggestLead['B'], abs($diff));
+                if ($previousLeader === 'A') {
+                    $leadChanges++;
+                }
+                $previousLeader = 'B';
+            } elseif (((int) $play->score_team_a_after > 0 || (int) $play->score_team_b_after > 0) && ($playScoreA > 0 || $playScoreB > 0)) {
+                $timesTied++;
+            }
+        }
+
+        return [
+            'scoring_breakdown' => [
+                ['label' => 'Points in the Paint', 'team_a' => $paintPts['A'], 'team_b' => $paintPts['B']],
+                ['label' => 'Points from Turnovers', 'team_a' => $ptsFromTurnovers['A'], 'team_b' => $ptsFromTurnovers['B']],
+                ['label' => 'Second Chance Points', 'team_a' => $secondChancePts['A'], 'team_b' => $secondChancePts['B']],
+                ['label' => 'Bench Points', 'team_a' => $benchPts['A'], 'team_b' => $benchPts['B']],
+            ],
+            'game_performance' => [
+                ['label' => 'Biggest Lead', 'team_a' => $biggestLead['A'], 'team_b' => $biggestLead['B']],
+                ['label' => 'Biggest Scoring Run', 'team_a' => $biggestRun['A'], 'team_b' => $biggestRun['B']],
+                ['label' => 'Lead Changes', 'value' => $leadChanges],
+                ['label' => 'Times Tied', 'value' => $timesTied],
             ],
         ];
     }

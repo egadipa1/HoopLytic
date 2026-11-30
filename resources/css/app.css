@@ -146,12 +146,27 @@
     @page {
         size: A4 portrait;
         margin: 12mm;
+
+        @bottom-right {
+            content: 'Page ' counter(page) ' of ' counter(pages);
+            font-size: 9pt;
+            color: #64748b;
+        }
     }
 
     [data-slot='sidebar'],
     [data-sidebar='sidebar'],
     header {
         display: none !important;
+    }
+
+    thead {
+        display: table-header-group;
+    }
+
+    tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
 
     body {
