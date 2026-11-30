@@ -160,6 +160,54 @@ export interface LiveGameStatistics {
     players: Record<string, LiveGamePlayerStatistics[]>;
 }
 
+export interface ShotChartPoint {
+    id: number;
+    play_id: number;
+    game_team_id: number | null;
+    side: 'A' | 'B' | null;
+    team_name: string;
+    game_player_id: number | null;
+    player_name: string;
+    jersey_number: number | string | null;
+    game_period_id: number | null;
+    period_number: number;
+    period_type: 'REGULATION' | 'OVERTIME';
+    result: 'MADE' | 'MISSED';
+    made: boolean;
+    shot_value: number;
+    points_awarded: number;
+    court_x: number;
+    court_y: number;
+    zone: string;
+}
+
+export interface ShotZoneStats {
+    zone: string;
+    fga: number;
+    fgm: number;
+    fg_pct: number;
+    points: number;
+    points_per_fga: number;
+}
+
+export interface ShotChartSummary {
+    total_located_shots: number;
+    made_located_shots: number;
+    missed_located_shots: number;
+    overall_fg_pct: number;
+    total_located_points: number;
+    unlocated_shots_count: number;
+    most_attempted_zone: string | null;
+    highest_fg_pct_zone: string | null;
+}
+
+export interface ShotChartAnalytics {
+    game_id: number;
+    shots: ShotChartPoint[];
+    zones: ShotZoneStats[];
+    summary: ShotChartSummary;
+}
+
 export interface LiveGameEventPayload {
     event_role: EventRoleType;
     event_type: PrimaryActionType | null;

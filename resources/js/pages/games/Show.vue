@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import {
+    BarChart3,
     Calendar,
     Clock,
     Edit2,
@@ -16,6 +17,7 @@ import {
     edit as editGame,
     index as gamesIndex,
     live as liveGame,
+    report as gameReport,
 } from '@/routes/games';
 import type { Team } from '@/types';
 
@@ -160,6 +162,12 @@ defineProps<{
                     <Link :href="editGame({ game: game.id })">
                         <Edit2 class="size-4" />
                         Edit Setup
+                    </Link>
+                </Button>
+                <Button as-child variant="outline">
+                    <Link :href="gameReport({ game: game.id })">
+                        <BarChart3 class="size-4" />
+                        Statistics Report
                     </Link>
                 </Button>
                 <Button as-child>

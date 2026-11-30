@@ -28,6 +28,7 @@ class LiveGameController extends Controller
      * Render the Live Game console with authoritative backend state.
      */
     public function show(
+        Request $request,
         string $currentTeam,
         Game $game,
         GameClockService $clockService,
@@ -61,6 +62,17 @@ class LiveGameController extends Controller
         $remainingSeconds = $clockService->getRemainingSeconds($game, $now);
         $outcome = $outcomeService->evaluate($game, $now);
         $statistics = $statisticsService->getGameStatistics($game);
+
+        $shotTeamId = $request->query('shot_team_id') ? (int) $request->query('shot_team_id') : null;
+        $shotPlayerId = $request->query('shot_player_id') ? (int) $request->query('shot_player_id') : null;
+        $shotPeriodId = $request->query('shot_period_id') ? (int) $request->query('shot_period_id') : null;
+
+        $shotChart = $statisticsService->getShotChartAnalytics(
+            game: $game,
+            gameTeamId: $shotTeamId,
+            gamePlayerId: $shotPlayerId,
+            gamePeriodId: $shotPeriodId,
+        );
 
         $teamsPayload = $game->gameTeams
             ->keyBy('side')
@@ -164,6 +176,7 @@ class LiveGameController extends Controller
             'plays' => $playsPayload,
             'outcome' => $outcome,
             'statistics' => $statistics,
+            'shotChart' => $shotChart,
             'realtime' => [
                 'reverbConfigured' => false,
                 'pollIntervalMs' => 5000,

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { Link } from '@inertiajs/vue3';
 import {
+    BarChart3,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
@@ -13,6 +15,7 @@ import {
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { report as gameReport } from '@/routes/games';
 import type {
     LiveGameData,
     LiveGamePeriod,
@@ -219,6 +222,13 @@ const canStartNextPeriod = computed(
                 >
                     <CheckCircle2 class="size-3.5" />
                     Finish Game
+                </Button>
+
+                <Button as-child variant="outline" size="sm">
+                    <Link :href="gameReport({ game: game.id })">
+                        <BarChart3 class="size-3.5" />
+                        Report
+                    </Link>
                 </Button>
             </div>
         </div>

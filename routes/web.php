@@ -3,6 +3,7 @@
 use App\Http\Controllers\BasketballTeamController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GameController;
+use App\Http\Controllers\GameReportController;
 use App\Http\Controllers\LiveGameController;
 use App\Http\Controllers\LiveGameLifecycleController;
 use App\Http\Controllers\LiveGamePlayController;
@@ -32,6 +33,8 @@ Route::prefix('{current_team}')
         Route::delete('games/{game}', [GameController::class, 'destroy'])->name('games.destroy');
 
         Route::get('games/{game}/live', [LiveGameController::class, 'show'])->name('games.live');
+        Route::get('games/{game}/report', [GameReportController::class, 'show'])->name('games.report');
+        Route::get('games/{game}/report/export', [GameReportController::class, 'exportCsv'])->name('games.report.export');
         Route::post('games/{game}/possession', [LiveGameController::class, 'setPossession'])->name('games.possession.store');
 
         Route::post('games/{game}/plays', [LiveGamePlayController::class, 'store'])->name('games.plays.store');

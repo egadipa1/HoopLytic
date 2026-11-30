@@ -24,7 +24,7 @@ class StatisticsService
             ->whereHas('gamePlay', function ($query) use ($game): void {
                 $query->where('game_id', $game->id)->active();
             })
-            ->with('gamePlay')
+            ->with('gamePlay.gamePeriod:id,period_number,period_type')
             ->get();
     }
 
@@ -70,5 +70,36 @@ class StatisticsService
         $events = $this->getGameEvents($game);
 
         return $this->calculator->calculateGameStats($game, $events);
+    }
+
+    /**
+     * Get shot chart locations, 7-zone breakdown, and summary analytics for a game.
+     *
+     * @return array{
+     *     game_id: int,
+     *     shots: list<array<string, mixed>>,
+     *     zones: list<array<string, mixed>>,
+     *     summary: array<string, mixed>
+     * }
+     */
+    public function getShotChartAnalytics(
+        Game $game,
+        ?int $gameTeamId = null,
+        ?int $gamePlayerId = null,
+        ?int $gamePeriodId = null,
+    ): array {
+        $game->loadMissing([
+            'gameTeams.gamePlayers',
+        ]);
+
+        $events = $this->getGameEvents($game);
+
+        return $this->calculator->calculateShotChartAnalytics(
+            game: $game,
+            events: $events,
+            gameTeamId: $gameTeamId,
+            gamePlayerId: $gamePlayerId,
+            gamePeriodId: $gamePeriodId,
+        );
     }
 }

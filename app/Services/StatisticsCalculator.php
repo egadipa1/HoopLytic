@@ -131,6 +131,227 @@ class StatisticsCalculator
     }
 
     /**
+     * Canonical 7 FIBA 3x3 half-court shooting zones.
+     *
+     * @var list<string>
+     */
+    public const SHOT_ZONES = [
+        'Restricted Area',
+        'Left Paint',
+        'Right Paint',
+        'Left Wing',
+        'Right Wing',
+        'Top of Key',
+        'Beyond Arc',
+    ];
+
+    /**
+     * Classify normalized (0-100) court coordinates into one of the 7 half-court zones.
+     */
+    public function classifyShotZone(float $x, float $y): string
+    {
+        // Hoop center in HalfCourtChart viewBox (0 0 100 92) is (50, 12),
+        // which corresponds to normalized Y = 12 / 0.92 ≈ 13.0435.
+        $hoopX = 50.0;
+        $hoopY = 12.0 / 0.92;
+        $distanceFromHoop = hypot($x - $hoopX, $y - $hoopY);
+
+        if ($distanceFromHoop <= 14.0) {
+            return 'Restricted Area';
+        }
+
+        // Paint bounds: x in [34, 66], y in [0, 36 / 0.92 ≈ 39.13]
+        $paintBottomY = 36.0 / 0.92;
+
+        if ($x >= 34.0 && $x <= 66.0 && $y <= $paintBottomY) {
+            return $x < 50.0 ? 'Left Paint' : 'Right Paint';
+        }
+
+        // 2-Point Arc: straight sidelines at x=8 and x=92 up to y=16/0.92 (17.3913),
+        // then radius 42 around (50, 17.3913)
+        $arcCornerY = 16.0 / 0.92;
+        $isInsideArc = $y <= $arcCornerY
+            ? ($x > 8.0 && $x < 92.0)
+            : (hypot($x - 50.0, $y - $arcCornerY) < 42.0);
+
+        if (! $isInsideArc) {
+            return 'Beyond Arc';
+        }
+
+        if ($x < 36.0) {
+            return 'Left Wing';
+        }
+
+        if ($x > 64.0) {
+            return 'Right Wing';
+        }
+
+        return 'Top of Key';
+    }
+
+    /**
+     * Calculate shot chart data, 7-zone breakdown, and summary metrics from active game events.
+     *
+     * @param  iterable<int, GameEvent>  $events
+     * @return array{
+     *     game_id: int,
+     *     shots: list<array<string, mixed>>,
+     *     zones: list<array<string, mixed>>,
+     *     summary: array<string, mixed>
+     * }
+     */
+    public function calculateShotChartAnalytics(
+        Game $game,
+        iterable $events,
+        ?int $gameTeamId = null,
+        ?int $gamePlayerId = null,
+        ?int $gamePeriodId = null,
+    ): array {
+        $activeEvents = $this->filterActiveEvents($events);
+
+        $teamsById = $game->gameTeams->keyBy('id');
+        $playersById = $game->gameTeams
+            ->flatMap(fn (GameTeam $team) => $team->gamePlayers)
+            ->keyBy('id');
+
+        $zoneBuckets = [];
+        foreach (self::SHOT_ZONES as $zoneName) {
+            $zoneBuckets[$zoneName] = [
+                'zone' => $zoneName,
+                'fga' => 0,
+                'fgm' => 0,
+                'fg_pct' => 0.0,
+                'points' => 0,
+                'points_per_fga' => 0.0,
+            ];
+        }
+
+        $shots = [];
+        $unlocatedCount = 0;
+        $madeLocated = 0;
+        $missedLocated = 0;
+        $totalLocatedPoints = 0;
+
+        foreach ($activeEvents as $event) {
+            if (
+                $event->event_role !== EventRole::Primary
+                || ! in_array($event->event_type, [EventType::Made, EventType::Missed], true)
+                || in_array($event->event_subtype, self::FREE_THROW_SUBTYPES, true)
+            ) {
+                continue;
+            }
+
+            if ($gameTeamId !== null && $event->game_team_id !== $gameTeamId) {
+                continue;
+            }
+
+            if ($gamePlayerId !== null && $event->game_player_id !== $gamePlayerId) {
+                continue;
+            }
+
+            if ($gamePeriodId !== null && $event->gamePlay?->game_period_id !== $gamePeriodId) {
+                continue;
+            }
+
+            if ($event->court_x === null || $event->court_y === null) {
+                $unlocatedCount++;
+
+                continue;
+            }
+
+            $x = round((float) $event->court_x, 1);
+            $y = round((float) $event->court_y, 1);
+            $zone = $this->classifyShotZone($x, $y);
+            $isMade = $event->event_type === EventType::Made;
+            $pointsAwarded = $isMade ? (int) $event->points_awarded : 0;
+
+            $zoneBuckets[$zone]['fga']++;
+            if ($isMade) {
+                $zoneBuckets[$zone]['fgm']++;
+                $zoneBuckets[$zone]['points'] += $pointsAwarded;
+                $madeLocated++;
+                $totalLocatedPoints += $pointsAwarded;
+            } else {
+                $missedLocated++;
+            }
+
+            /** @var GameTeam|null $team */
+            $team = $event->game_team_id !== null ? $teamsById->get($event->game_team_id) : null;
+            /** @var GamePlayer|null $player */
+            $player = $event->game_player_id !== null ? $playersById->get($event->game_player_id) : null;
+            $play = $event->gamePlay;
+
+            $shots[] = [
+                'id' => $event->id,
+                'play_id' => $event->play_id,
+                'game_team_id' => $event->game_team_id,
+                'side' => $team?->side,
+                'team_name' => $team?->team_name_snapshot ?? 'Team',
+                'game_player_id' => $event->game_player_id,
+                'player_name' => $player?->player_name_snapshot ?? 'Player',
+                'jersey_number' => $player?->jersey_number_snapshot,
+                'game_period_id' => $play?->game_period_id,
+                'period_number' => $play?->gamePeriod?->period_number ?? $game->current_period_number,
+                'period_type' => $play?->gamePeriod?->period_type->value ?? 'REGULATION',
+                'result' => $isMade ? 'MADE' : 'MISSED',
+                'made' => $isMade,
+                'shot_value' => $event->shot_value ?? 1,
+                'points_awarded' => $pointsAwarded,
+                'court_x' => $x,
+                'court_y' => $y,
+                'zone' => $zone,
+            ];
+        }
+
+        $zones = [];
+        $mostAttemptedZone = null;
+        $maxAttempts = 0;
+        $highestFgZone = null;
+        $maxFgPct = -1.0;
+
+        foreach ($zoneBuckets as $bucket) {
+            $fga = $bucket['fga'];
+            $fgm = $bucket['fgm'];
+            $pts = $bucket['points'];
+
+            $fgPct = $this->calculatePercentage($fgm, $fga);
+            $ptsPerFga = $fga > 0 ? round($pts / $fga, 2) : 0.0;
+
+            $bucket['fg_pct'] = $fgPct;
+            $bucket['points_per_fga'] = $ptsPerFga;
+            $zones[] = $bucket;
+
+            if ($fga > $maxAttempts) {
+                $maxAttempts = $fga;
+                $mostAttemptedZone = $bucket['zone'];
+            }
+
+            if ($fga > 0 && $fgPct > $maxFgPct) {
+                $maxFgPct = $fgPct;
+                $highestFgZone = $bucket['zone'];
+            }
+        }
+
+        $totalLocated = $madeLocated + $missedLocated;
+
+        return [
+            'game_id' => $game->id,
+            'shots' => $shots,
+            'zones' => $zones,
+            'summary' => [
+                'total_located_shots' => $totalLocated,
+                'made_located_shots' => $madeLocated,
+                'missed_located_shots' => $missedLocated,
+                'overall_fg_pct' => $this->calculatePercentage($madeLocated, $totalLocated),
+                'total_located_points' => $totalLocatedPoints,
+                'unlocated_shots_count' => $unlocatedCount,
+                'most_attempted_zone' => $mostAttemptedZone,
+                'highest_fg_pct_zone' => $highestFgZone,
+            ],
+        ];
+    }
+
+    /**
      * Filter out voided events and events belonging to voided plays.
      *
      * @param  iterable<int, GameEvent>  $events

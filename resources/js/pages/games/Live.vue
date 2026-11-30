@@ -58,6 +58,7 @@ import type {
     LiveGameStatistics,
     LiveGameTeam,
     PrimaryActionType,
+    ShotChartAnalytics,
     Team,
 } from '@/types';
 
@@ -91,6 +92,7 @@ const props = defineProps<{
     plays: LiveGamePlay[];
     outcome: LiveGameOutcome;
     statistics: LiveGameStatistics;
+    shotChart: ShotChartAnalytics;
     realtime: {
         reverbConfigured: boolean;
         pollIntervalMs: number;
@@ -98,6 +100,7 @@ const props = defineProps<{
 }>();
 
 const processing = ref(false);
+const reloading = ref(false);
 const errorMessage = ref<string | null>(null);
 
 // Single source of truth for pending action & overlay flow
@@ -161,13 +164,12 @@ onMounted(() => {
         if (
             props.game.status === 'LIVE' &&
             !processing.value &&
+            !reloading.value &&
             editingPlay.value === null &&
             playToVoid.value === null &&
             !overlayOpen.value
         ) {
-            router.reload({
-                only: ['game', 'periods', 'plays', 'outcome', 'statistics'],
-            });
+            reloadAuthoritativeState();
         }
     }, props.realtime.pollIntervalMs || 5000);
 });
@@ -365,17 +367,53 @@ function handleErrors(errors: Record<string, string>): void {
     errorMessage.value = first || 'Request failed. Please verify your input.';
 }
 
+function reloadAuthoritativeState(): void {
+    if (processing.value || reloading.value) {
+        return;
+    }
+
+    reloading.value = true;
+    router.reload({
+        only: [
+            'game',
+            'teams',
+            'periods',
+            'plays',
+            'outcome',
+            'statistics',
+            'shotChart',
+        ],
+        onFinish: () => {
+            reloading.value = false;
+        },
+    });
+}
+
 function runAction(
     routeDef: { url: string; method: 'post' | 'patch' },
     data: Record<string, unknown> = {},
     onSuccess?: () => void,
 ): void {
+    if (processing.value) {
+        return;
+    }
+
     processing.value = true;
     errorMessage.value = null;
 
     router.visit(routeDef.url, {
         method: routeDef.method,
         data: data as Record<string, never>,
+        only: [
+            'game',
+            'teams',
+            'periods',
+            'plays',
+            'outcome',
+            'statistics',
+            'shotChart',
+            'flash',
+        ],
         preserveScroll: true,
         onError: (errors) => handleErrors(errors),
         onSuccess: () => {
@@ -529,11 +567,7 @@ function handleVoidPlay(): void {
                         game_team_id: teamId,
                     })
             "
-            @refresh="
-                router.reload({
-                    only: ['game', 'periods', 'plays', 'outcome', 'statistics'],
-                })
-            "
+            @refresh="reloadAuthoritativeState"
         />
 
         <!-- Win Condition / Overtime Alert Banner -->
@@ -676,8 +710,10 @@ function handleVoidPlay(): void {
             <div class="xl:col-span-7">
                 <LiveStatisticsPanel
                     :statistics="statistics"
+                    :shot-chart="shotChart"
                     :team-a="teams.A"
                     :team-b="teams.B"
+                    :updating="processing || reloading"
                 />
             </div>
         </div>
