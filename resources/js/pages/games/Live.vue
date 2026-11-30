@@ -15,7 +15,8 @@ import {
     update as updatePlay,
     voidMethod as voidPlay,
 } from '@/actions/App/Http/Controllers/LiveGamePlayController';
-import ActionRecorderPanel from '@/components/live-game/ActionRecorderPanel.vue';
+import ActionBoardOverlay from '@/components/live-game/ActionBoardOverlay.vue';
+import ActionLauncherPanel from '@/components/live-game/ActionLauncherPanel.vue';
 import GameLogPanel from '@/components/live-game/GameLogPanel.vue';
 import HalfCourtChart, {
     type ShotMarker,
@@ -35,11 +36,21 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    ACTION_SUBTYPES,
+    type OverlayStage,
+    type PendingPlayState,
+    buildPlayEventPayloads,
+    createEmptyPendingPlayState,
+    getEligibleActorTeamId,
+    getPlayerPanelEligibility,
+    getPrimaryActionEligibility,
+    hydratePendingStateFromPlay,
+} from '@/lib/liveGameEligibility';
 import { dashboard } from '@/routes';
 import { index as gamesIndex } from '@/routes/games';
 import type {
     LiveGameData,
-    LiveGameEventPayload,
     LiveGameOutcome,
     LiveGamePeriod,
     LiveGamePlay,
@@ -89,10 +100,10 @@ const props = defineProps<{
 const processing = ref(false);
 const errorMessage = ref<string | null>(null);
 
-const selectedPlayerId = ref<number | null>(null);
-const activeActionType = ref<PrimaryActionType | null>(null);
-const courtX = ref<number | null>(null);
-const courtY = ref<number | null>(null);
+// Single source of truth for pending action & overlay flow
+const pending = ref<PendingPlayState>(createEmptyPendingPlayState());
+const overlayOpen = ref(false);
+const overlayStage = ref<OverlayStage>('action');
 const editingPlay = ref<LiveGamePlay | null>(null);
 
 // Dialog states (non-stacking)
@@ -151,7 +162,8 @@ onMounted(() => {
             props.game.status === 'LIVE' &&
             !processing.value &&
             editingPlay.value === null &&
-            playToVoid.value === null
+            playToVoid.value === null &&
+            !overlayOpen.value
         ) {
             router.reload({
                 only: ['game', 'periods', 'plays', 'outcome', 'statistics'],
@@ -186,7 +198,8 @@ const allPlayers = computed<LiveGamePlayer[]>(() => [
 
 const selectedPlayer = computed<LiveGamePlayer | null>(
     () =>
-        allPlayers.value.find((p) => p.id === selectedPlayerId.value) ?? null,
+        allPlayers.value.find((p) => p.id === pending.value.actorPlayerId) ??
+        null,
 );
 
 const canRecordPlays = computed(
@@ -194,10 +207,7 @@ const canRecordPlays = computed(
 );
 
 const isCourtInteractive = computed(
-    () =>
-        canRecordPlays.value &&
-        (activeActionType.value === 'MADE' ||
-            activeActionType.value === 'MISSED'),
+    () => canRecordPlays.value && !overlayOpen.value,
 );
 
 const shotMarkers = computed<ShotMarker[]>(() => {
@@ -230,6 +240,125 @@ const shotMarkers = computed<ShotMarker[]>(() => {
 
     return markers;
 });
+
+function syncActorEligibilityAfterChange(): void {
+    const eligibleTeamId = getEligibleActorTeamId(
+        pending.value.primaryAction,
+        pending.value.subtype,
+        props.game.possessionGameTeamId,
+        props.teams.A,
+        props.teams.B,
+        pending.value.actorTeamId,
+    );
+
+    pending.value.actorTeamId = eligibleTeamId;
+
+    if (pending.value.actorPlayerId !== null) {
+        const currentPlayer = allPlayers.value.find(
+            (p) => p.id === pending.value.actorPlayerId,
+        );
+        if (
+            !currentPlayer ||
+            !getPlayerPanelEligibility(
+                currentPlayer,
+                pending.value.primaryAction,
+                pending.value.subtype,
+                props.game.possessionGameTeamId,
+                props.teams.A,
+                props.teams.B,
+            ).enabled
+        ) {
+            pending.value.actorPlayerId = null;
+        }
+    }
+}
+
+function selectPrimaryAction(
+    action: PrimaryActionType,
+    targetStage: OverlayStage = 'subtype',
+): void {
+    const eligibility = getPrimaryActionEligibility(
+        action,
+        canRecordPlays.value,
+        props.game.possessionGameTeamId,
+    );
+
+    if (!eligibility.enabled) {
+        return;
+    }
+
+    pending.value.primaryAction = action;
+    if (!ACTION_SUBTYPES[action].includes(pending.value.subtype)) {
+        pending.value.subtype = ACTION_SUBTYPES[action][0];
+    }
+
+    // Clear unrelated secondary fields when switching action
+    pending.value.assistPlayerId = null;
+    pending.value.reboundType = null;
+    pending.value.reboundPlayerId = null;
+    pending.value.stealPlayerId = null;
+    pending.value.foulDrawnPlayerId = null;
+    pending.value.freeThrowCount = 0;
+
+    syncActorEligibilityAfterChange();
+    overlayStage.value = targetStage;
+    overlayOpen.value = true;
+}
+
+function handleOpenFlow(): void {
+    if (!canRecordPlays.value) {
+        return;
+    }
+
+    overlayStage.value =
+        pending.value.primaryAction === null ? 'action' : 'details';
+    overlayOpen.value = true;
+}
+
+function handleSelectSubtype(sub: string): void {
+    pending.value.subtype = sub;
+    pending.value.foulDrawnPlayerId = null;
+    pending.value.freeThrowCount = 0;
+    syncActorEligibilityAfterChange();
+    overlayStage.value = 'details';
+}
+
+function handleSelectActorTeam(teamId: number): void {
+    pending.value.actorTeamId = teamId;
+    if (selectedPlayer.value && selectedPlayer.value.gameTeamId !== teamId) {
+        pending.value.actorPlayerId = null;
+    }
+    pending.value.assistPlayerId = null;
+    pending.value.reboundPlayerId = null;
+    pending.value.stealPlayerId = null;
+    pending.value.foulDrawnPlayerId = null;
+}
+
+function handleSelectPlayer(player: LiveGamePlayer): void {
+    pending.value.actorPlayerId = player.id;
+    pending.value.actorTeamId = player.gameTeamId;
+    if (pending.value.assistPlayerId === player.id) {
+        pending.value.assistPlayerId = null;
+    }
+}
+
+function handleCancelOverlay(): void {
+    overlayOpen.value = false;
+    overlayStage.value = 'action';
+    editingPlay.value = null;
+    pending.value = createEmptyPendingPlayState();
+}
+
+function handleBackToCourt(): void {
+    overlayOpen.value = false;
+}
+
+function handleEditPlay(play: LiveGamePlay): void {
+    editingPlay.value = play;
+    pending.value = hydratePendingStateFromPlay(play);
+    overlayStage.value = 'details';
+    overlayOpen.value = true;
+}
 
 function handleErrors(errors: Record<string, string>): void {
     const first = Object.values(errors)[0];
@@ -285,22 +414,36 @@ function handleFinishGame(): void {
     );
 }
 
-function handleSubmitPlay(payload: {
-    events: LiveGameEventPayload[];
-    correction_reason?: string | null;
-}): void {
+function handleConfirmPendingPlay(): void {
+    if (processing.value) {
+        return;
+    }
+
+    const events = buildPlayEventPayloads(
+        pending.value,
+        props.teams.A,
+        props.teams.B,
+    );
+
+    if (events.length === 0) {
+        return;
+    }
+
     if (editingPlay.value !== null) {
         const targetPlayId = editingPlay.value.id;
         runAction(
             updatePlay({ game: props.game.id, play: targetPlayId }),
             {
-                events: payload.events,
-                correction_reason: payload.correction_reason,
+                events,
+                correction_reason:
+                    pending.value.correctionReason.trim() ||
+                    'Operator play correction',
             },
             () => {
                 editingPlay.value = null;
-                courtX.value = null;
-                courtY.value = null;
+                overlayOpen.value = false;
+                overlayStage.value = 'action';
+                pending.value = createEmptyPendingPlayState();
             },
         );
         return;
@@ -315,11 +458,12 @@ function handleSubmitPlay(payload: {
                 typeof crypto !== 'undefined' && 'randomUUID' in crypto
                     ? crypto.randomUUID()
                     : `${Date.now()}-${Math.random()}`,
-            events: payload.events,
+            events,
         },
         () => {
-            courtX.value = null;
-            courtY.value = null;
+            overlayOpen.value = false;
+            overlayStage.value = 'action';
+            pending.value = createEmptyPendingPlayState();
         },
     );
 }
@@ -363,7 +507,7 @@ function handleVoidPlay(): void {
             </button>
         </div>
 
-        <!-- Scoreboard & Lifecycle Header -->
+        <!-- TOP: Timer & Scoreboard Header -->
         <ScoreboardHeader
             :game="game"
             :team-a="teams.A"
@@ -403,65 +547,116 @@ function handleVoidPlay(): void {
             @start-overtime="runAction(startNextPeriod({ game: game.id }))"
         />
 
-        <!-- Main 3-Column Scorer Workspace -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div class="lg:col-span-3">
+        <!-- MAIN WORKSPACE: Players (Left) | Board + Overlay (Center) | Action (Right) -->
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-12">
+            <!-- Left: Team & Player Panel -->
+            <div class="md:col-span-3">
                 <TeamPlayerPanel
                     :team-a="teams.A"
                     :team-b="teams.B"
-                    :selected-player-id="selectedPlayerId"
+                    :selected-player-id="pending.actorPlayerId"
+                    :possession-game-team-id="game.possessionGameTeamId"
+                    :active-action="pending.primaryAction"
+                    :active-subtype="pending.subtype"
                     :disabled="!canRecordPlays"
-                    @select-player="(p) => (selectedPlayerId = p.id)"
-                    @clear-player="selectedPlayerId = null"
+                    @select-player="handleSelectPlayer"
+                    @clear-player="pending.actorPlayerId = null"
                 />
             </div>
 
-            <div class="lg:col-span-5">
-                <ActionRecorderPanel
-                    :team-a="teams.A"
-                    :team-b="teams.B"
-                    :selected-player="selectedPlayer"
-                    :court-x="courtX"
-                    :court-y="courtY"
-                    :editing-play="editingPlay"
-                    :can-record="canRecordPlays"
-                    :processing="processing"
-                    @action-type-changed="(a) => (activeActionType = a)"
-                    @select-player-id="(id) => (selectedPlayerId = id)"
-                    @set-coordinates="
-                        (c) => {
-                            courtX = c.x;
-                            courtY = c.y;
-                        }
-                    "
-                    @submit-play="handleSubmitPlay"
-                    @cancel-edit="editingPlay = null"
-                />
-            </div>
-
-            <div class="lg:col-span-4">
+            <!-- Center: Board + Guided Action Overlay -->
+            <div class="relative md:col-span-6">
                 <HalfCourtChart
-                    :selected-x="courtX"
-                    :selected-y="courtY"
+                    :selected-x="pending.courtX"
+                    :selected-y="pending.courtY"
                     :shots="shotMarkers"
                     :interactive="isCourtInteractive"
                     @select-coordinates="
                         (c) => {
-                            courtX = c.x;
-                            courtY = c.y;
+                            pending.courtX = c.x;
+                            pending.courtY = c.y;
                         }
                     "
                     @clear-coordinates="
                         () => {
-                            courtX = null;
-                            courtY = null;
+                            pending.courtX = null;
+                            pending.courtY = null;
                         }
                     "
+                />
+
+                <ActionBoardOverlay
+                    :open="overlayOpen"
+                    :stage="overlayStage"
+                    :state="pending"
+                    :team-a="teams.A"
+                    :team-b="teams.B"
+                    :possession-game-team-id="game.possessionGameTeamId"
+                    :editing-play="editingPlay"
+                    :can-record="canRecordPlays"
+                    :processing="processing"
+                    @update:stage="(s) => (overlayStage = s)"
+                    @select-action="(a) => selectPrimaryAction(a, 'subtype')"
+                    @select-subtype="handleSelectSubtype"
+                    @select-actor-team="handleSelectActorTeam"
+                    @select-actor-player="handleSelectPlayer"
+                    @set-shot-value="(v) => (pending.shotValue = v)"
+                    @set-assist="(id) => (pending.assistPlayerId = id)"
+                    @set-rebound="
+                        ({ type, playerId }) => {
+                            pending.reboundType = type;
+                            pending.reboundPlayerId = playerId;
+                        }
+                    "
+                    @set-steal="(id) => (pending.stealPlayerId = id)"
+                    @set-foul-drawn="
+                        (id) => {
+                            pending.foulDrawnPlayerId = id;
+                            if (id === null) {
+                                pending.freeThrowCount = 0;
+                            }
+                        }
+                    "
+                    @set-ft-count="(c) => (pending.freeThrowCount = c)"
+                    @toggle-ft-result="
+                        (idx) => {
+                            pending.freeThrowResults[idx] =
+                                pending.freeThrowResults[idx] === 'MADE'
+                                    ? 'MISSED'
+                                    : 'MADE';
+                        }
+                    "
+                    @set-correction-reason="
+                        (r) => (pending.correctionReason = r)
+                    "
+                    @back-to-court="handleBackToCourt"
+                    @cancel="handleCancelOverlay"
+                    @confirm="handleConfirmPendingPlay"
+                />
+            </div>
+
+            <!-- Right: Action Launcher Panel -->
+            <div class="md:col-span-3">
+                <ActionLauncherPanel
+                    :team-a="teams.A"
+                    :team-b="teams.B"
+                    :selected-player="selectedPlayer"
+                    :possession-game-team-id="game.possessionGameTeamId"
+                    :court-x="pending.courtX"
+                    :court-y="pending.courtY"
+                    :editing-play="editingPlay"
+                    :can-record="canRecordPlays"
+                    :overlay-open="overlayOpen"
+                    :active-action="pending.primaryAction"
+                    :processing="processing"
+                    @launch-action="(a) => selectPrimaryAction(a, 'subtype')"
+                    @open-flow="handleOpenFlow"
+                    @cancel-edit="handleCancelOverlay"
                 />
             </div>
         </div>
 
-        <!-- Game Log & Live Statistics -->
+        <!-- BOTTOM: Game Log (Left) & Live Stats (Right) -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <div class="xl:col-span-5">
                 <GameLogPanel
@@ -469,7 +664,7 @@ function handleVoidPlay(): void {
                     :team-a="teams.A"
                     :team-b="teams.B"
                     :can-modify="canRecordPlays"
-                    @edit-play="(p) => (editingPlay = p)"
+                    @edit-play="handleEditPlay"
                     @void-play="
                         (p) => {
                             playToVoid = p;

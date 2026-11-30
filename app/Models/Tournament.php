@@ -30,6 +30,7 @@ class Tournament extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'team_id',
         'created_by',
         'name',
         'description',
@@ -49,12 +50,23 @@ class Tournament extends Model
     protected function casts(): array
     {
         return [
+            'team_id' => 'integer',
             'created_by' => 'integer',
             'start_date' => 'date',
             'end_date' => 'date',
             'status' => TournamentStatus::class,
             'deleted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Get the workspace team that owns this tournament.
+     *
+     * @return BelongsTo<Team, $this>
+     */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'team_id');
     }
 
     /**
@@ -108,6 +120,17 @@ class Tournament extends Model
     public function scopeForUser(Builder $query, int $userId): Builder
     {
         return $query->where('created_by', $userId);
+    }
+
+    /**
+     * Scope query to only include tournaments belonging to a specific workspace.
+     *
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeForWorkspace(Builder $query, int $teamId): Builder
+    {
+        return $query->where('team_id', $teamId);
     }
 
     /**

@@ -16,7 +16,7 @@ const playersB = computed(() => props.statistics.players?.B ?? []);
 </script>
 
 <template>
-    <div class="flex flex-col gap-4 rounded-xl border border-border bg-card p-3">
+    <div class="flex max-h-[32rem] flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-card p-3 pr-2">
         <div class="flex items-center gap-2">
             <BarChart3 class="size-4 text-muted-foreground" />
             <h2

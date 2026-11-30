@@ -31,6 +31,7 @@ class Game extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'team_id',
         'created_by',
         'tournament_id',
         'game_number',
@@ -66,6 +67,7 @@ class Game extends Model
     protected function casts(): array
     {
         return [
+            'team_id' => 'integer',
             'created_by' => 'integer',
             'tournament_id' => 'integer',
             'scheduled_at' => 'datetime',
@@ -86,6 +88,16 @@ class Game extends Model
             'clock_remaining_seconds' => 'integer',
             'possession_game_team_id' => 'integer',
         ];
+    }
+
+    /**
+     * Get the workspace team that owns this game.
+     *
+     * @return BelongsTo<Team, $this>
+     */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'team_id');
     }
 
     /**
@@ -247,6 +259,17 @@ class Game extends Model
     public function scopeForUser(Builder $query, int $userId): Builder
     {
         return $query->where('created_by', $userId);
+    }
+
+    /**
+     * Scope query to only include games belonging to a specific workspace.
+     *
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeForWorkspace(Builder $query, int $teamId): Builder
+    {
+        return $query->where('team_id', $teamId);
     }
 
     /**

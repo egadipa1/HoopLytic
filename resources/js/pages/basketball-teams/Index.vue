@@ -163,10 +163,12 @@ function confirmDelete(): void {
                 <h1
                     class="text-2xl font-bold tracking-tight text-foreground"
                 >
-                    Basketball Teams
+                    Regular Basketball Teams
                 </h1>
                 <p class="mt-1 text-sm text-muted-foreground">
-                    Manage your 3x3 basketball teams, colors, and rosters.
+                    Saved teams available for Regular 3x3 games in this
+                    workspace. Tournament-only teams are managed inside each
+                    Tournament.
                 </p>
             </div>
             <Button type="button" @click="openCreateDialog">

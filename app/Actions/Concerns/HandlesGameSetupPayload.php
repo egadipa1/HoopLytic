@@ -14,8 +14,10 @@ use App\Models\GamePlayer;
 use App\Models\GameTeam;
 use App\Models\Official;
 use App\Models\Player;
+use App\Models\Team;
 use App\Models\Tournament;
 use App\Models\TournamentBasketballTeam;
+use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -87,6 +89,7 @@ trait HandlesGameSetupPayload
         ?int $tournamentId,
         GameMode $mode,
         int $actorUserId,
+        ?Team $workspace = null,
     ): ?Tournament {
         if ($mode === GameMode::Regular) {
             if ($tournamentId !== null) {
@@ -104,7 +107,7 @@ trait HandlesGameSetupPayload
             ]);
         }
 
-        $tournament = Tournament::query()->find($tournamentId);
+        $tournament = Tournament::query()->with('team')->find($tournamentId);
 
         if ($tournament === null) {
             throw ValidationException::withMessages([
@@ -112,7 +115,17 @@ trait HandlesGameSetupPayload
             ]);
         }
 
-        if ($tournament->created_by !== $actorUserId) {
+        $actor = User::query()->find($actorUserId);
+
+        if ($workspace !== null && $tournament->team_id !== null && $tournament->team_id !== $workspace->id) {
+            throw new AuthorizationException('You are not authorized to manage games for this tournament in the active workspace.');
+        }
+
+        $authorized = $tournament->team !== null
+            ? ($actor !== null && $actor->belongsToTeam($tournament->team))
+            : $tournament->created_by === $actorUserId;
+
+        if (! $authorized) {
             throw new AuthorizationException('You are not authorized to manage games for this tournament.');
         }
 
@@ -133,10 +146,12 @@ trait HandlesGameSetupPayload
         GameMode $mode,
         ?Tournament $tournament,
         int $actorUserId,
+        ?Team $workspace = null,
     ): array {
         $teamsBySide = $this->indexTeamsBySide($rawTeams);
         $normalized = [];
         $usedMasterTeamIds = [];
+        $actor = User::query()->find($actorUserId);
 
         foreach (['A', 'B'] as $side) {
             $sidePayload = $teamsBySide[$side];
@@ -153,7 +168,7 @@ trait HandlesGameSetupPayload
             }
 
             if ($basketballTeamId !== null) {
-                $masterTeam = BasketballTeam::query()->find($basketballTeamId);
+                $masterTeam = BasketballTeam::query()->with('team')->find($basketballTeamId);
 
                 if ($masterTeam === null) {
                     throw ValidationException::withMessages([
@@ -161,13 +176,27 @@ trait HandlesGameSetupPayload
                     ]);
                 }
 
-                if ($masterTeam->user_id !== $actorUserId) {
+                if ($workspace !== null && $masterTeam->team_id !== $workspace->id) {
+                    throw new AuthorizationException('You are not authorized to use this basketball team.');
+                }
+
+                $authorized = $masterTeam->team !== null
+                    ? ($actor !== null && $actor->belongsToTeam($masterTeam->team))
+                    : $masterTeam->user_id === $actorUserId;
+
+                if (! $authorized) {
                     throw new AuthorizationException('You are not authorized to use this basketball team.');
                 }
 
                 if (in_array($masterTeam->id, $usedMasterTeamIds, true)) {
                     throw ValidationException::withMessages([
                         "teams.{$side}.basketball_team_id" => 'Both sides cannot use the same basketball team.',
+                    ]);
+                }
+
+                if ($mode === GameMode::Regular && ! $masterTeam->is_regular_team) {
+                    throw ValidationException::withMessages([
+                        "teams.{$side}.basketball_team_id" => 'This team is only registered for tournaments and is not saved for regular games.',
                     ]);
                 }
 
@@ -364,18 +393,19 @@ trait HandlesGameSetupPayload
      * @throws AuthorizationException
      * @throws ValidationException
      */
-    protected function validateAndNormalizeOfficials(array $rawOfficials, int $actorUserId): array
+    protected function validateAndNormalizeOfficials(array $rawOfficials, int $actorUserId, ?Team $workspace = null): array
     {
         $normalized = [];
         $seenOfficialIds = [];
         $seenRoleNames = [];
+        $actor = User::query()->find($actorUserId);
 
         foreach ($rawOfficials as $index => $officialPayload) {
             $officialId = isset($officialPayload['official_id']) ? (int) $officialPayload['official_id'] : null;
             $masterOfficial = null;
 
             if ($officialId !== null) {
-                $masterOfficial = Official::query()->find($officialId);
+                $masterOfficial = Official::query()->with('team')->find($officialId);
 
                 if ($masterOfficial === null) {
                     throw ValidationException::withMessages([
@@ -383,7 +413,15 @@ trait HandlesGameSetupPayload
                     ]);
                 }
 
-                if ($masterOfficial->user_id !== $actorUserId) {
+                if ($workspace !== null && $masterOfficial->team_id !== null && $masterOfficial->team_id !== $workspace->id) {
+                    throw new AuthorizationException('You are not authorized to assign this official.');
+                }
+
+                $authorized = $masterOfficial->team !== null
+                    ? ($actor !== null && $actor->belongsToTeam($masterOfficial->team))
+                    : $masterOfficial->user_id === $actorUserId;
+
+                if (! $authorized) {
                     throw new AuthorizationException('You are not authorized to assign this official.');
                 }
 

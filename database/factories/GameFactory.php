@@ -30,6 +30,9 @@ class GameFactory extends Factory
     {
         return [
             'created_by' => User::factory(),
+            'team_id' => fn (array $attributes): ?int => isset($attributes['created_by'])
+                ? User::query()->whereKey($attributes['created_by'])->value('current_team_id')
+                : null,
             'tournament_id' => null,
             'game_number' => null,
             'competition_name' => null,
@@ -80,6 +83,7 @@ class GameFactory extends Factory
                 $state = [
                     'game_mode' => GameMode::Tournament,
                     'tournament_id' => $tournament->id,
+                    'team_id' => $tournament->team_id,
                 ];
 
                 // Align created_by to tournament owner if not explicitly set
@@ -90,12 +94,15 @@ class GameFactory extends Factory
                 return $state;
             }
 
-            // No tournament provided — create one and align the owner.
+            // No tournament provided — create one and align the owner and workspace.
             return [
                 'game_mode' => GameMode::Tournament,
                 'tournament_id' => function (array $attrs): int {
                     $tournament = Tournament::factory()
-                        ->state(['created_by' => $attrs['created_by']])
+                        ->state([
+                            'created_by' => $attrs['created_by'],
+                            'team_id' => $attrs['team_id'] ?? null,
+                        ])
                         ->create();
 
                     return $tournament->id;

@@ -80,7 +80,7 @@ function handleCourtClick(event: MouseEvent): void {
                         Click court to set shot location (X/Y 0–100)
                     </template>
                     <template v-else>
-                        Select MADE or MISSED field goal to mark shot
+                        Close overlay or resume match to mark shot location
                     </template>
                 </p>
             </div>

@@ -31,6 +31,9 @@ class TournamentFactory extends Factory
 
         return [
             'created_by' => User::factory(),
+            'team_id' => fn (array $attributes): ?int => isset($attributes['created_by'])
+                ? User::query()->whereKey($attributes['created_by'])->value('current_team_id')
+                : null,
             'name' => fake()->city().' 3x3 '.fake()->randomElement(['Open', 'Championship', 'Cup', 'Invitational', 'Challenge']),
             'description' => fake()->optional()->sentence(),
             'start_date' => $startDate->format('Y-m-d'),

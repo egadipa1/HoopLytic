@@ -27,6 +27,9 @@ class OfficialFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
+            'team_id' => fn (array $attributes): ?int => isset($attributes['user_id'])
+                ? User::query()->whereKey($attributes['user_id'])->value('current_team_id')
+                : null,
             'first_name' => fake()->firstName(),
             'last_name' => fake()->lastName(),
             'country' => fake()->country(),

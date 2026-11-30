@@ -5,8 +5,10 @@ namespace App\Actions;
 use App\Actions\Concerns\HandlesGameSetupPayload;
 use App\Enums\GameMode;
 use App\Models\Game;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\PossessionService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -21,16 +23,22 @@ class CreateGameSetup
      *
      * @param  array<string, mixed>  $payload
      */
-    public function execute(User $actor, array $payload): Game
+    public function execute(User $actor, array $payload, ?Team $workspace = null): Game
     {
         $this->validateGameConfigurationValues($payload);
+
+        $workspace ??= $actor->currentTeam;
+
+        if ($workspace === null || ! $actor->belongsToTeam($workspace)) {
+            throw new AuthorizationException('You do not have an active workspace to create a game.');
+        }
 
         $mode = $this->parseGameMode($payload['game_mode'] ?? GameMode::Regular);
         $status = $this->parseSetupStatus($payload['status'] ?? null);
         $tournamentId = isset($payload['tournament_id']) ? (int) $payload['tournament_id'] : null;
 
-        return DB::transaction(function () use ($actor, $payload, $mode, $status, $tournamentId): Game {
-            $tournament = $this->resolveAndAuthorizeTournament($tournamentId, $mode, $actor->id);
+        return DB::transaction(function () use ($actor, $workspace, $payload, $mode, $status, $tournamentId): Game {
+            $tournament = $this->resolveAndAuthorizeTournament($tournamentId, $mode, $actor->id, $workspace);
 
             $rawTeams = $payload['teams'] ?? [];
 
@@ -40,7 +48,7 @@ class CreateGameSetup
                 ]);
             }
 
-            $normalizedTeams = $this->validateAndNormalizeTeams($rawTeams, $mode, $tournament, $actor->id);
+            $normalizedTeams = $this->validateAndNormalizeTeams($rawTeams, $mode, $tournament, $actor->id, $workspace);
 
             $rawOfficials = $payload['officials'] ?? [];
 
@@ -50,12 +58,13 @@ class CreateGameSetup
                 ]);
             }
 
-            $normalizedOfficials = $this->validateAndNormalizeOfficials($rawOfficials, $actor->id);
+            $normalizedOfficials = $this->validateAndNormalizeOfficials($rawOfficials, $actor->id, $workspace);
 
             $periodsCount = (int) ($payload['periods_count'] ?? 1);
             $periodDurationSeconds = (int) ($payload['period_duration_seconds'] ?? 600);
 
             $game = Game::create([
+                'team_id' => $workspace->id,
                 'created_by' => $actor->id,
                 'tournament_id' => $tournament?->id,
                 'game_number' => $payload['game_number'] ?? null,

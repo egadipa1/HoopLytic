@@ -453,3 +453,135 @@ test('invalid play payloads return validation errors', function () {
         ])
         ->assertSessionHasErrors(['events.0.court_x', 'events.0.court_y']);
 });
+
+test('contextual action payloads record foul, turnover, rebound, and possession transitions accurately', function () {
+    $ctx = createLiveGameContext();
+    $slug = $ctx['user']->currentTeam->slug;
+    $game = $ctx['game'];
+
+    // 1. Personal Foul by Defense (Team B) on Offense (Team A) + 1 Made FT
+    $this->actingAs($ctx['user'])
+        ->post(route('games.plays.store', ['current_team' => $slug, 'game' => $game->id]), [
+            'game_period_id' => $ctx['period']->id,
+            'clock_seconds' => 520,
+            'events' => [
+                [
+                    'event_role' => 'PRIMARY',
+                    'event_type' => 'FOUL',
+                    'event_subtype' => 'Personal Foul',
+                    'game_team_id' => $ctx['teamB']->id,
+                    'game_player_id' => $ctx['playerB1']->id,
+                    'related_game_player_id' => $ctx['playerA1']->id,
+                ],
+                [
+                    'event_role' => 'FOUL_DRAWN',
+                    'event_type' => null,
+                    'event_subtype' => 'Foul Drawn',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA1']->id,
+                    'related_game_player_id' => $ctx['playerB1']->id,
+                ],
+                [
+                    'event_role' => 'FREE_THROW',
+                    'event_type' => null,
+                    'event_subtype' => 'Free Throw Made',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA1']->id,
+                    'shot_value' => 1,
+                    'points_awarded' => 1,
+                    'result' => 'MADE',
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    expect($ctx['teamA']->fresh()->final_score)->toBe(1);
+
+    // 2. Missed Shot by Team A + Offensive Rebound by Team A keeps possession on Team A
+    $this->actingAs($ctx['user'])
+        ->post(route('games.plays.store', ['current_team' => $slug, 'game' => $game->id]), [
+            'game_period_id' => $ctx['period']->id,
+            'clock_seconds' => 505,
+            'events' => [
+                [
+                    'event_role' => 'PRIMARY',
+                    'event_type' => 'MISSED',
+                    'event_subtype' => 'Layup',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA1']->id,
+                    'shot_value' => 1,
+                    'points_awarded' => 0,
+                    'result' => 'MISSED',
+                    'court_x' => 48.5,
+                    'court_y' => 16.2,
+                ],
+                [
+                    'event_role' => 'REBOUND',
+                    'event_type' => null,
+                    'event_subtype' => 'Offensive Rebound',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA2']->id,
+                    'related_game_player_id' => $ctx['playerA1']->id,
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    expect($game->fresh()->possession_game_team_id)->toBe($ctx['teamA']->id);
+
+    // 3. Turnover by Team A + Steal by Team B flips possession to Team B
+    $this->actingAs($ctx['user'])
+        ->post(route('games.plays.store', ['current_team' => $slug, 'game' => $game->id]), [
+            'game_period_id' => $ctx['period']->id,
+            'clock_seconds' => 490,
+            'events' => [
+                [
+                    'event_role' => 'PRIMARY',
+                    'event_type' => 'TURNOVER',
+                    'event_subtype' => 'Bad Pass',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA1']->id,
+                    'related_game_player_id' => $ctx['playerB1']->id,
+                ],
+                [
+                    'event_role' => 'STEAL',
+                    'event_type' => null,
+                    'event_subtype' => 'Steal',
+                    'game_team_id' => $ctx['teamB']->id,
+                    'game_player_id' => $ctx['playerB1']->id,
+                    'related_game_player_id' => $ctx['playerA1']->id,
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    expect($game->fresh()->possession_game_team_id)->toBe($ctx['teamB']->id);
+
+    // 4. Offensive Foul by Team B flips possession back to Team A
+    $this->actingAs($ctx['user'])
+        ->post(route('games.plays.store', ['current_team' => $slug, 'game' => $game->id]), [
+            'game_period_id' => $ctx['period']->id,
+            'clock_seconds' => 475,
+            'events' => [
+                [
+                    'event_role' => 'PRIMARY',
+                    'event_type' => 'FOUL',
+                    'event_subtype' => 'Offensive Foul',
+                    'game_team_id' => $ctx['teamB']->id,
+                    'game_player_id' => $ctx['playerB1']->id,
+                    'related_game_player_id' => $ctx['playerA1']->id,
+                ],
+                [
+                    'event_role' => 'FOUL_DRAWN',
+                    'event_type' => null,
+                    'event_subtype' => 'Foul Drawn',
+                    'game_team_id' => $ctx['teamA']->id,
+                    'game_player_id' => $ctx['playerA1']->id,
+                    'related_game_player_id' => $ctx['playerB1']->id,
+                ],
+            ],
+        ])
+        ->assertRedirect();
+
+    expect($game->fresh()->possession_game_team_id)->toBe($ctx['teamA']->id);
+});

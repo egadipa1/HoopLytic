@@ -30,11 +30,25 @@ class BasketballTeamFactory extends Factory
 
         return [
             'user_id' => User::factory(),
+            'team_id' => fn (array $attributes): ?int => isset($attributes['user_id'])
+                ? User::query()->whereKey($attributes['user_id'])->value('current_team_id')
+                : null,
             'name' => $name,
             'short_name' => $shortName,
             'primary_color' => fake()->hexColor(),
             'secondary_color' => fake()->hexColor(),
             'logo' => null,
+            'is_regular_team' => true,
         ];
+    }
+
+    /**
+     * Indicate that the basketball team is created only for tournament use.
+     */
+    public function tournamentOnly(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'is_regular_team' => false,
+        ]);
     }
 }

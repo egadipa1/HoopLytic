@@ -65,6 +65,11 @@ Route::prefix('{current_team}')
         Route::delete('tournaments/{tournament}', [TournamentController::class, 'destroy'])->name('tournaments.destroy');
         Route::post('tournaments/{tournament}/participants', [TournamentController::class, 'addParticipant'])->name('tournaments.participants.store');
         Route::delete('tournaments/{tournament}/participants/{basketballTeam}', [TournamentController::class, 'removeParticipant'])->name('tournaments.participants.destroy');
+        Route::post('tournaments/{tournament}/teams', [TournamentController::class, 'createParticipantTeam'])->name('tournaments.teams.store');
+        Route::patch('tournaments/{tournament}/teams/{basketballTeam}', [TournamentController::class, 'updateParticipantTeam'])->name('tournaments.teams.update');
+        Route::post('tournaments/{tournament}/teams/{basketballTeam}/save-regular', [TournamentController::class, 'saveParticipantForRegular'])->name('tournaments.teams.save-regular');
+        Route::post('tournaments/{tournament}/teams/{basketballTeam}/players', [TournamentController::class, 'addParticipantPlayer'])->name('tournaments.teams.players.store');
+        Route::delete('tournaments/{tournament}/teams/{basketballTeam}/players/{player}', [TournamentController::class, 'removeParticipantPlayer'])->name('tournaments.teams.players.destroy');
 
         Route::get('officials', [SectionController::class, 'officials'])->name('officials.index');
     });

@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\TeamPermission;
 use App\Models\Tournament;
 use App\Models\User;
 
@@ -12,6 +13,10 @@ class TournamentPolicy
      */
     public function view(User $user, Tournament $tournament): bool
     {
+        if ($tournament->team !== null) {
+            return $user->belongsToTeam($tournament->team);
+        }
+
         return $tournament->created_by === $user->id;
     }
 
@@ -20,6 +25,12 @@ class TournamentPolicy
      */
     public function update(User $user, Tournament $tournament): bool
     {
+        if ($tournament->team !== null) {
+            return $user->belongsToTeam($tournament->team)
+                && ($user->hasTeamPermission($tournament->team, TeamPermission::UpdateTeam)
+                    || $tournament->created_by === $user->id);
+        }
+
         return $tournament->created_by === $user->id;
     }
 
@@ -28,6 +39,12 @@ class TournamentPolicy
      */
     public function delete(User $user, Tournament $tournament): bool
     {
+        if ($tournament->team !== null) {
+            return $user->belongsToTeam($tournament->team)
+                && ($user->hasTeamPermission($tournament->team, TeamPermission::UpdateTeam)
+                    || $tournament->created_by === $user->id);
+        }
+
         return $tournament->created_by === $user->id;
     }
 }

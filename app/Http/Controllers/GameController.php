@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\CreateGameSetup;
 use App\Actions\UpdateGameSetup;
 use App\Enums\GameStatus;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\BasketballTeam;
 use App\Models\Game;
 use App\Models\GameOfficial;
@@ -24,16 +25,18 @@ use Inertia\Response;
 
 class GameController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
-     * Display the authenticated user's games.
+     * Display the active workspace's games.
      */
     public function index(Request $request, string $currentTeam): Response
     {
-        $user = $request->user();
+        $workspace = $this->resolveWorkspace($currentTeam);
         $statusFilter = trim((string) $request->query('status', ''));
 
         $games = Game::query()
-            ->forUser($user->id)
+            ->forWorkspace($workspace->id)
             ->with([
                 'tournament:id,name',
                 'gameTeams' => fn ($query) => $query->orderBy('side'),
@@ -90,10 +93,11 @@ class GameController extends Controller
      */
     public function create(Request $request, string $currentTeam): Response
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
         $tournamentId = $request->query('tournament_id');
 
         return Inertia::render('games/Form', [
-            ...$this->setupOptions($request->user()->id),
+            ...$this->setupOptions($workspace->id),
             'game' => null,
             'preselectedTournamentId' => $tournamentId !== null && $tournamentId !== '' ? (int) $tournamentId : null,
         ]);
@@ -104,7 +108,8 @@ class GameController extends Controller
      */
     public function store(Request $request, string $currentTeam, CreateGameSetup $createGameSetup): RedirectResponse
     {
-        $game = $createGameSetup->execute($request->user(), $request->all());
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $game = $createGameSetup->execute($request->user(), $request->all(), $workspace);
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -122,6 +127,8 @@ class GameController extends Controller
      */
     public function show(string $currentTeam, Game $game): Response
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($game, $workspace);
         Gate::authorize('view', $game);
 
         $game->load([
@@ -186,6 +193,8 @@ class GameController extends Controller
      */
     public function edit(Request $request, string $currentTeam, Game $game): Response|RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($game, $workspace);
         Gate::authorize('update', $game);
 
         if (! $this->canEditSetup($game)) {
@@ -211,7 +220,7 @@ class GameController extends Controller
         $teamB = $game->gameTeams->firstWhere('side', 'B');
 
         return Inertia::render('games/Form', [
-            ...$this->setupOptions($request->user()->id),
+            ...$this->setupOptions($workspace->id),
             'preselectedTournamentId' => $game->tournament_id,
             'game' => [
                 'id' => $game->id,
@@ -254,6 +263,8 @@ class GameController extends Controller
         Game $game,
         UpdateGameSetup $updateGameSetup,
     ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($game, $workspace);
         Gate::authorize('update', $game);
 
         if (! $this->canEditSetup($game)) {
@@ -262,7 +273,7 @@ class GameController extends Controller
             ]);
         }
 
-        $updateGameSetup->execute($game, $request->user(), $request->all());
+        $updateGameSetup->execute($game, $request->user(), $request->all(), $workspace);
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -280,6 +291,8 @@ class GameController extends Controller
      */
     public function destroy(string $currentTeam, Game $game): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($game, $workspace);
         Gate::authorize('delete', $game);
 
         if (! $this->canDeleteGame($game)) {
@@ -321,14 +334,15 @@ class GameController extends Controller
     }
 
     /**
-     * Load master teams, tournaments, and officials owned by the user for Game Setup.
+     * Load regular master teams, tournaments, and officials belonging to the active workspace.
      *
      * @return array<string, mixed>
      */
-    private function setupOptions(int $userId): array
+    private function setupOptions(int $workspaceId): array
     {
         $masterTeams = BasketballTeam::query()
-            ->forUser($userId)
+            ->forWorkspace($workspaceId)
+            ->regular()
             ->with(['players' => fn ($query) => $query->orderBy('jersey_number')->orderBy('name')])
             ->orderBy('name')
             ->get()
@@ -351,7 +365,7 @@ class GameController extends Controller
             ->all();
 
         $tournaments = Tournament::query()
-            ->forUser($userId)
+            ->forWorkspace($workspaceId)
             ->with([
                 'tournamentBasketballTeams' => fn ($query) => $query->active()->orderBy('id'),
                 'tournamentBasketballTeams.basketballTeam.players' => fn ($query) => $query
@@ -389,7 +403,7 @@ class GameController extends Controller
             ->all();
 
         $officials = Official::query()
-            ->forUser($userId)
+            ->forWorkspace($workspaceId)
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get()

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\Game;
 use App\Models\GameEvent;
 use App\Models\GamePeriod;
@@ -21,6 +22,8 @@ use Inertia\Response;
 
 class LiveGameController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
      * Render the Live Game console with authoritative backend state.
      */
@@ -31,6 +34,7 @@ class LiveGameController extends Controller
         GameOutcomeService $outcomeService,
         StatisticsService $statisticsService,
     ): Response {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('view', $game);
 
         $game->load([
@@ -177,6 +181,7 @@ class LiveGameController extends Controller
         PossessionService $possessionService,
         GameClockService $clockService,
     ): RedirectResponse {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([

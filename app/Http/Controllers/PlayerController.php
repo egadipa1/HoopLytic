@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\BasketballTeam;
 use App\Models\Player;
+use App\Models\Team;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -14,18 +16,20 @@ use Inertia\Response;
 
 class PlayerController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
-     * Display master players belonging to the authenticated user's basketball teams.
+     * Display master players belonging to the active workspace's basketball teams.
      */
     public function index(Request $request, string $currentTeam): Response
     {
-        $user = $request->user();
+        $workspace = $this->resolveWorkspace($currentTeam);
         $search = trim((string) $request->query('search', ''));
         $teamFilter = $request->query('basketball_team_id');
         $teamFilterId = $teamFilter !== null && $teamFilter !== '' ? (int) $teamFilter : null;
 
         $teams = BasketballTeam::query()
-            ->forUser($user->id)
+            ->forWorkspace($workspace->id)
             ->orderBy('name')
             ->get(['id', 'name', 'short_name', 'primary_color'])
             ->map(fn (BasketballTeam $team): array => [
@@ -39,7 +43,7 @@ class PlayerController extends Controller
 
         $players = Player::query()
             ->with('basketballTeam:id,name,short_name,primary_color')
-            ->whereHas('basketballTeam', fn ($query) => $query->forUser($user->id))
+            ->whereHas('basketballTeam', fn ($query) => $query->forWorkspace($workspace->id))
             ->when($teamFilterId !== null, fn ($query) => $query->where('basketball_team_id', $teamFilterId))
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($subQuery) use ($search): void {
@@ -82,7 +86,8 @@ class PlayerController extends Controller
      */
     public function store(Request $request, string $currentTeam): RedirectResponse
     {
-        $team = $this->resolveOwnedTeam($request);
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $team = $this->resolveOwnedTeam($request, $workspace);
         $validated = $this->validatePlayer($request, $team->id);
 
         Player::create([
@@ -107,9 +112,12 @@ class PlayerController extends Controller
      */
     public function update(Request $request, string $currentTeam, Player $player): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $player->loadMissing('basketballTeam');
+        abort_if($player->basketballTeam?->team_id !== $workspace->id, 403);
         Gate::authorize('update', $player);
 
-        $team = $this->resolveOwnedTeam($request);
+        $team = $this->resolveOwnedTeam($request, $workspace);
         $validated = $this->validatePlayer($request, $team->id, $player);
 
         $player->update([
@@ -134,6 +142,9 @@ class PlayerController extends Controller
      */
     public function destroy(string $currentTeam, Player $player): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $player->loadMissing('basketballTeam');
+        abort_if($player->basketballTeam?->team_id !== $workspace->id, 403);
         Gate::authorize('delete', $player);
 
         $player->delete();
@@ -147,9 +158,9 @@ class PlayerController extends Controller
     }
 
     /**
-     * Ensure the selected basketball team exists and belongs to the authenticated user.
+     * Ensure the selected basketball team exists and belongs to the active workspace.
      */
-    private function resolveOwnedTeam(Request $request): BasketballTeam
+    private function resolveOwnedTeam(Request $request, Team $workspace): BasketballTeam
     {
         $teamId = (int) $request->input('basketball_team_id');
 
@@ -167,7 +178,7 @@ class PlayerController extends Controller
             ]);
         }
 
-        if ($team->user_id !== $request->user()->id) {
+        if ($team->team_id !== $workspace->id || ! $request->user()->belongsToTeam($workspace)) {
             abort(403, 'You are not authorized to add players to this team.');
         }
 

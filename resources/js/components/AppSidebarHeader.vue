@@ -2,8 +2,8 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
+import TeamSwitcher from '@/components/TeamSwitcher.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { getInitials } from '@/composables/useInitials';
 import { edit as profileEdit } from '@/routes/profile';
@@ -45,13 +45,10 @@ const pageTitle = computed(() => {
         </div>
 
         <div v-if="user" class="flex shrink-0 items-center gap-3">
-            <Badge
-                v-if="currentTeam"
-                variant="outline"
-                class="hidden sm:inline-flex"
-            >
-                {{ currentTeam.name }}
-            </Badge>
+            <TeamSwitcher
+                v-if="currentTeam || (page.props.teams?.length ?? 0) > 0"
+                :in-header="true"
+            />
             <Link
                 :href="profileEdit().url"
                 class="flex items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-accent"

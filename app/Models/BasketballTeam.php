@@ -29,12 +29,14 @@ class BasketballTeam extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'team_id',
         'user_id',
         'name',
         'short_name',
         'primary_color',
         'secondary_color',
         'logo',
+        'is_regular_team',
     ];
 
     /**
@@ -45,9 +47,21 @@ class BasketballTeam extends Model
     protected function casts(): array
     {
         return [
+            'team_id' => 'integer',
             'user_id' => 'integer',
+            'is_regular_team' => 'boolean',
             'deleted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Get the workspace team that owns this basketball team.
+     *
+     * @return BelongsTo<Team, $this>
+     */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'team_id');
     }
 
     /**
@@ -111,5 +125,27 @@ class BasketballTeam extends Model
     public function scopeForUser(Builder $query, int $userId): Builder
     {
         return $query->where('user_id', $userId);
+    }
+
+    /**
+     * Scope query to only include basketball teams belonging to a specific workspace.
+     *
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeForWorkspace(Builder $query, int $teamId): Builder
+    {
+        return $query->where('team_id', $teamId);
+    }
+
+    /**
+     * Scope query to only include basketball teams saved for regular games.
+     *
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeRegular(Builder $query): Builder
+    {
+        return $query->where('is_regular_team', true);
     }
 }

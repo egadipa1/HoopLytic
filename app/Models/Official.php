@@ -28,6 +28,7 @@ class Official extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'team_id',
         'user_id',
         'first_name',
         'last_name',
@@ -44,8 +45,19 @@ class Official extends Model
     protected function casts(): array
     {
         return [
+            'team_id' => 'integer',
             'user_id' => 'integer',
         ];
+    }
+
+    /**
+     * Get the workspace team that owns this official.
+     *
+     * @return BelongsTo<Team, $this>
+     */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'team_id');
     }
 
     /**
@@ -89,5 +101,16 @@ class Official extends Model
     public function scopeForUser(Builder $query, int $userId): Builder
     {
         return $query->where('user_id', $userId);
+    }
+
+    /**
+     * Scope query to only include officials belonging to a specific workspace.
+     *
+     * @param  Builder<$this>  $query
+     * @return Builder<$this>
+     */
+    public function scopeForWorkspace(Builder $query, int $teamId): Builder
+    {
+        return $query->where('team_id', $teamId);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\TeamPermission;
 use App\Models\Game;
 use App\Models\User;
 
@@ -12,6 +13,10 @@ class GamePolicy
      */
     public function view(User $user, Game $game): bool
     {
+        if ($game->team !== null) {
+            return $user->belongsToTeam($game->team);
+        }
+
         return $game->created_by === $user->id;
     }
 
@@ -20,6 +25,10 @@ class GamePolicy
      */
     public function update(User $user, Game $game): bool
     {
+        if ($game->team !== null) {
+            return $user->belongsToTeam($game->team);
+        }
+
         return $game->created_by === $user->id;
     }
 
@@ -28,6 +37,12 @@ class GamePolicy
      */
     public function delete(User $user, Game $game): bool
     {
+        if ($game->team !== null) {
+            return $user->belongsToTeam($game->team)
+                && ($user->hasTeamPermission($game->team, TeamPermission::UpdateTeam)
+                    || $game->created_by === $user->id);
+        }
+
         return $game->created_by === $user->id;
     }
 }

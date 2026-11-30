@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\RecordGamePlay;
 use App\Actions\UpdateGamePlay;
 use App\Actions\VoidGamePlay;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\Game;
 use App\Models\GamePlay;
 use App\Services\GameClockService;
@@ -15,6 +16,8 @@ use Inertia\Inertia;
 
 class LiveGamePlayController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
      * Record a new GamePlay and its related GameEvents.
      */
@@ -25,6 +28,7 @@ class LiveGamePlayController extends Controller
         RecordGamePlay $recordGamePlay,
         GameClockService $clockService,
     ): RedirectResponse {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([
@@ -72,6 +76,7 @@ class LiveGamePlayController extends Controller
         GamePlay $play,
         UpdateGamePlay $updateGamePlay,
     ): RedirectResponse {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([
@@ -116,6 +121,7 @@ class LiveGamePlayController extends Controller
         GamePlay $play,
         VoidGamePlay $voidGamePlay,
     ): RedirectResponse {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([

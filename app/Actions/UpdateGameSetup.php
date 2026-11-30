@@ -9,6 +9,7 @@ use App\Models\Game;
 use App\Models\GameEvent;
 use App\Models\GamePossessionChange;
 use App\Models\GameTeam;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\PossessionService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -30,17 +31,26 @@ class UpdateGameSetup
      * @throws AuthorizationException
      * @throws ValidationException
      */
-    public function execute(Game $game, User $actor, array $payload): Game
+    public function execute(Game $game, User $actor, array $payload, ?Team $workspace = null): Game
     {
         $this->validateGameConfigurationValues($payload);
 
-        return DB::transaction(function () use ($game, $actor, $payload): Game {
+        return DB::transaction(function () use ($game, $actor, $payload, $workspace): Game {
             $lockedGame = Game::query()
+                ->with('team')
                 ->whereKey($game->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($lockedGame->created_by !== $actor->id) {
+            if ($workspace !== null && $lockedGame->team_id !== null && $lockedGame->team_id !== $workspace->id) {
+                throw new AuthorizationException('You are not authorized to edit this game in the active workspace.');
+            }
+
+            $authorized = $lockedGame->team !== null
+                ? $actor->belongsToTeam($lockedGame->team)
+                : $lockedGame->created_by === $actor->id;
+
+            if (! $authorized) {
                 throw new AuthorizationException('You are not authorized to edit this game.');
             }
 
@@ -58,7 +68,7 @@ class UpdateGameSetup
                 return $this->updateSafeMetadataOnly($lockedGame, $payload);
             }
 
-            return $this->updatePreStartSetup($lockedGame, $actor, $payload);
+            return $this->updatePreStartSetup($lockedGame, $actor, $payload, $workspace ?? $lockedGame->team ?? $actor->currentTeam);
         });
     }
 
@@ -67,7 +77,7 @@ class UpdateGameSetup
      *
      * @param  array<string, mixed>  $payload
      */
-    private function updatePreStartSetup(Game $game, User $actor, array $payload): Game
+    private function updatePreStartSetup(Game $game, User $actor, array $payload, ?Team $workspace = null): Game
     {
         $mode = array_key_exists('game_mode', $payload)
             ? $this->parseGameMode($payload['game_mode'])
@@ -77,7 +87,7 @@ class UpdateGameSetup
             ? ($payload['tournament_id'] !== null ? (int) $payload['tournament_id'] : null)
             : $game->tournament_id;
 
-        $tournament = $this->resolveAndAuthorizeTournament($tournamentId, $mode, $actor->id);
+        $tournament = $this->resolveAndAuthorizeTournament($tournamentId, $mode, $actor->id, $workspace);
 
         $status = array_key_exists('status', $payload)
             ? $this->parseSetupStatus($payload['status'], $game->status)
@@ -92,7 +102,7 @@ class UpdateGameSetup
 
             $this->ensureNoRecordedGameEvents($game);
 
-            $normalizedTeams = $this->validateAndNormalizeTeams($payload['teams'], $mode, $tournament, $actor->id);
+            $normalizedTeams = $this->validateAndNormalizeTeams($payload['teams'], $mode, $tournament, $actor->id, $workspace);
 
             $game->possession_game_team_id = null;
             $game->save();
@@ -119,7 +129,7 @@ class UpdateGameSetup
                 ]);
             }
 
-            $normalizedOfficials = $this->validateAndNormalizeOfficials($payload['officials'], $actor->id);
+            $normalizedOfficials = $this->validateAndNormalizeOfficials($payload['officials'], $actor->id, $workspace);
             $this->replaceGameOfficials($game, $normalizedOfficials);
         }
 

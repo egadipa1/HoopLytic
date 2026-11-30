@@ -63,7 +63,7 @@ const mainNavItems = computed<NavItem[]>(() => {
             icon: Activity,
         },
         {
-            title: 'Teams',
+            title: 'Regular Teams',
             href: basketballTeamsIndex(slug).url,
             icon: Shield,
         },

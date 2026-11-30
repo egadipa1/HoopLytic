@@ -96,6 +96,46 @@ class Team extends Model
     }
 
     /**
+     * Get all basketball teams owned by this workspace.
+     *
+     * @return HasMany<BasketballTeam, $this>
+     */
+    public function basketballTeams(): HasMany
+    {
+        return $this->hasMany(BasketballTeam::class, 'team_id');
+    }
+
+    /**
+     * Get all tournaments owned by this workspace.
+     *
+     * @return HasMany<Tournament, $this>
+     */
+    public function tournaments(): HasMany
+    {
+        return $this->hasMany(Tournament::class, 'team_id');
+    }
+
+    /**
+     * Get all games owned by this workspace.
+     *
+     * @return HasMany<Game, $this>
+     */
+    public function games(): HasMany
+    {
+        return $this->hasMany(Game::class, 'team_id');
+    }
+
+    /**
+     * Get all officials owned by this workspace.
+     *
+     * @return HasMany<Official, $this>
+     */
+    public function officials(): HasMany
+    {
+        return $this->hasMany(Official::class, 'team_id');
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>

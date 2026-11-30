@@ -12,6 +12,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { dashboard } from '@/routes';
 import { switchMethod } from '@/routes/teams';
 import type { Team } from '@/types';
 
@@ -59,13 +60,36 @@ const switchTeam = (team: Team) => {
                 return;
             }
 
-            const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+            const currentPath = window.location.pathname;
             const segment = `/${previousTeamSlug}`;
 
-            if (currentUrl.includes(segment)) {
-                router.visit(currentUrl.replace(segment, `/${team.slug}`), {
-                    replace: true,
-                });
+            if (currentPath.startsWith(`${segment}/`)) {
+                const rest = currentPath.slice(segment.length);
+                const topLevelSections = [
+                    '/dashboard',
+                    '/teams',
+                    '/players',
+                    '/tournaments',
+                    '/games',
+                    '/officials',
+                ];
+
+                if (topLevelSections.includes(rest)) {
+                    router.visit(
+                        `/${team.slug}${rest}${window.location.search}${window.location.hash}`,
+                        { replace: true },
+                    );
+
+                    return;
+                }
+
+                router.visit(dashboard(team.slug).url, { replace: true });
+
+                return;
+            }
+
+            if (currentPath === segment) {
+                router.visit(dashboard(team.slug).url, { replace: true });
 
                 return;
             }

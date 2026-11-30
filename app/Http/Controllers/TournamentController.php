@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TournamentStatus;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\BasketballTeam;
 use App\Models\Game;
 use App\Models\GameTeam;
@@ -19,15 +20,17 @@ use Inertia\Response;
 
 class TournamentController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
-     * Display the authenticated user's tournaments.
+     * Display the active workspace's tournaments.
      */
     public function index(Request $request, string $currentTeam): Response
     {
-        $user = $request->user();
+        $workspace = $this->resolveWorkspace($currentTeam);
 
         $tournaments = Tournament::query()
-            ->forUser($user->id)
+            ->forWorkspace($workspace->id)
             ->withCount(['tournamentBasketballTeams', 'games'])
             ->orderByDesc('start_date')
             ->orderByDesc('id')
@@ -59,9 +62,11 @@ class TournamentController extends Controller
      */
     public function store(Request $request, string $currentTeam): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
         $validated = $this->validateTournament($request);
 
         $tournament = Tournament::create([
+            'team_id' => $workspace->id,
             'created_by' => $request->user()->id,
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
@@ -89,6 +94,8 @@ class TournamentController extends Controller
      */
     public function show(Request $request, string $currentTeam, Tournament $tournament): Response
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
         Gate::authorize('view', $tournament);
 
         $tournament->load([
@@ -105,7 +112,7 @@ class TournamentController extends Controller
             ->all();
 
         $availableTeams = BasketballTeam::query()
-            ->forUser($request->user()->id)
+            ->forWorkspace($workspace->id)
             ->whereNotIn('id', $registeredTeamIds)
             ->withCount('players')
             ->orderBy('name')
@@ -132,6 +139,9 @@ class TournamentController extends Controller
                     'name' => $team->name,
                     'shortName' => $team->short_name,
                     'primaryColor' => $team->primary_color ?? '#1E40AF',
+                    'secondaryColor' => $team->secondary_color,
+                    'logo' => $team->logo,
+                    'isRegularTeam' => $team->is_regular_team,
                     'status' => $reg->status,
                     'registeredAt' => $reg->registered_at?->toIso8601String(),
                     'players' => $team->players->map(fn (Player $player): array => [
@@ -190,6 +200,8 @@ class TournamentController extends Controller
      */
     public function update(Request $request, string $currentTeam, Tournament $tournament): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
         Gate::authorize('update', $tournament);
 
         $validated = $this->validateTournament($request);
@@ -218,6 +230,8 @@ class TournamentController extends Controller
      */
     public function destroy(string $currentTeam, Tournament $tournament): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
         Gate::authorize('delete', $tournament);
 
         $tournament->delete();
@@ -235,6 +249,8 @@ class TournamentController extends Controller
      */
     public function addParticipant(Request $request, string $currentTeam, Tournament $tournament): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
         Gate::authorize('update', $tournament);
 
         $validated = $request->validate([
@@ -249,8 +265,8 @@ class TournamentController extends Controller
             ]);
         }
 
-        if ($team->user_id !== $request->user()->id) {
-            abort(403, 'You are not authorized to register this basketball team.');
+        if ($team->team_id !== $workspace->id) {
+            abort(403, 'You are not authorized to register a basketball team from another workspace.');
         }
 
         $exists = TournamentBasketballTeam::query()
@@ -287,6 +303,9 @@ class TournamentController extends Controller
         Tournament $tournament,
         BasketballTeam $basketballTeam,
     ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
         Gate::authorize('update', $tournament);
 
         $usedInMatches = GameTeam::query()
@@ -311,6 +330,198 @@ class TournamentController extends Controller
         ]);
 
         return back();
+    }
+
+    /**
+     * Create a new tournament-scoped BasketballTeam and register it in this tournament.
+     */
+    public function createParticipantTeam(Request $request, string $currentTeam, Tournament $tournament): RedirectResponse
+    {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        Gate::authorize('update', $tournament);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'short_name' => ['nullable', 'string', 'max:5'],
+            'primary_color' => ['required', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'secondary_color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'logo' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $team = BasketballTeam::create([
+            'team_id' => $workspace->id,
+            'user_id' => $request->user()->id,
+            'name' => $validated['name'],
+            'short_name' => $validated['short_name'] ?? null,
+            'primary_color' => $validated['primary_color'],
+            'secondary_color' => $validated['secondary_color'] ?? null,
+            'logo' => $validated['logo'] ?? null,
+            'is_regular_team' => false,
+        ]);
+
+        TournamentBasketballTeam::create([
+            'tournament_id' => $tournament->id,
+            'basketball_team_id' => $team->id,
+            'registered_at' => now(),
+            'status' => 'ACTIVE',
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __(':team created and registered for this tournament.', ['team' => $team->name]),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Update a participating basketball team's identity from the tournament context.
+     */
+    public function updateParticipantTeam(
+        Request $request,
+        string $currentTeam,
+        Tournament $tournament,
+        BasketballTeam $basketballTeam,
+    ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
+        Gate::authorize('update', $tournament);
+        $this->ensureTeamRegisteredInTournament($tournament, $basketballTeam);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'short_name' => ['nullable', 'string', 'max:5'],
+            'primary_color' => ['required', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'secondary_color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'logo' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $basketballTeam->update([
+            'name' => $validated['name'],
+            'short_name' => $validated['short_name'] ?? null,
+            'primary_color' => $validated['primary_color'],
+            'secondary_color' => $validated['secondary_color'] ?? null,
+            'logo' => $validated['logo'] ?? null,
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Participant team updated.'),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Explicitly mark a tournament participant team as available for Regular Games in the same workspace.
+     */
+    public function saveParticipantForRegular(
+        string $currentTeam,
+        Tournament $tournament,
+        BasketballTeam $basketballTeam,
+    ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
+        Gate::authorize('update', $tournament);
+        $this->ensureTeamRegisteredInTournament($tournament, $basketballTeam);
+
+        $basketballTeam->update(['is_regular_team' => true]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __(':team saved for Regular Games in this workspace.', ['team' => $basketballTeam->name]),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Add a player to a tournament participant team's roster.
+     */
+    public function addParticipantPlayer(
+        Request $request,
+        string $currentTeam,
+        Tournament $tournament,
+        BasketballTeam $basketballTeam,
+    ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
+        Gate::authorize('update', $tournament);
+        $this->ensureTeamRegisteredInTournament($tournament, $basketballTeam);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'jersey_number' => [
+                'required',
+                'string',
+                'max:4',
+                Rule::unique('players', 'jersey_number')
+                    ->where(fn ($query) => $query
+                        ->where('basketball_team_id', $basketballTeam->id)
+                        ->whereNull('deleted_at')),
+            ],
+            'position' => ['nullable', 'string', 'max:50'],
+            'is_captain' => ['nullable', 'boolean'],
+        ]);
+
+        Player::create([
+            'basketball_team_id' => $basketballTeam->id,
+            'name' => $validated['name'],
+            'jersey_number' => $validated['jersey_number'],
+            'position' => $validated['position'] ?? null,
+            'is_captain' => (bool) ($validated['is_captain'] ?? false),
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Player added to :team.', ['team' => $basketballTeam->name]),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Remove (soft-delete) a player from a tournament participant team's roster.
+     */
+    public function removeParticipantPlayer(
+        string $currentTeam,
+        Tournament $tournament,
+        BasketballTeam $basketballTeam,
+        Player $player,
+    ): RedirectResponse {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($tournament, $workspace);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
+        Gate::authorize('update', $tournament);
+        $this->ensureTeamRegisteredInTournament($tournament, $basketballTeam);
+
+        abort_if($player->basketball_team_id !== $basketballTeam->id, 403);
+
+        $player->delete();
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Player removed from roster.'),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Ensure the given basketball team is registered in the tournament.
+     */
+    private function ensureTeamRegisteredInTournament(Tournament $tournament, BasketballTeam $basketballTeam): void
+    {
+        $isRegistered = TournamentBasketballTeam::query()
+            ->where('tournament_id', $tournament->id)
+            ->where('basketball_team_id', $basketballTeam->id)
+            ->exists();
+
+        abort_if(! $isRegistered, 403, 'This basketball team is not registered in the tournament.');
     }
 
     /**

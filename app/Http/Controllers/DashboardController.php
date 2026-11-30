@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\GameStatus;
 use App\Enums\TournamentStatus;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\BasketballTeam;
 use App\Models\Game;
 use App\Models\Official;
@@ -16,9 +17,12 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request): Response
+    use ResolvesWorkspace;
+
+    public function __invoke(Request $request, string $currentTeam): Response
     {
         $user = $request->user();
+        $workspace = $this->resolveWorkspace($currentTeam);
         $email = strtolower($user->email);
 
         $pendingInvitations = TeamInvitation::query()
@@ -39,7 +43,7 @@ class DashboardController extends Controller
                 ],
             ]);
 
-        $gamesQuery = Game::query()->forUser($user->id);
+        $gamesQuery = Game::query()->forWorkspace($workspace->id);
 
         $gameCountsByStatus = (clone $gamesQuery)
             ->selectRaw('status, COUNT(*) as aggregate')
@@ -71,13 +75,13 @@ class DashboardController extends Controller
             ->get()
             ->map(fn (Game $game): array => $this->formatGameSummary($game));
 
-        $teamsCount = BasketballTeam::query()->forUser($user->id)->count();
+        $teamsCount = BasketballTeam::query()->forWorkspace($workspace->id)->regular()->count();
         $playersCount = Player::query()
-            ->whereHas('basketballTeam', fn ($query) => $query->where('user_id', $user->id))
+            ->whereHas('basketballTeam', fn ($query) => $query->forWorkspace($workspace->id))
             ->count();
-        $officialsCount = Official::query()->forUser($user->id)->count();
+        $officialsCount = Official::query()->forWorkspace($workspace->id)->count();
 
-        $tournamentsQuery = Tournament::query()->forUser($user->id);
+        $tournamentsQuery = Tournament::query()->forWorkspace($workspace->id);
 
         $tournamentCountsByStatus = (clone $tournamentsQuery)
             ->selectRaw('status, COUNT(*) as aggregate')

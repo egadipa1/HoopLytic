@@ -625,7 +625,7 @@ const errorList = computed(() => Object.values(form.errors));
                             {{
                                 gameMode === 'TOURNAMENT'
                                     ? 'Select Tournament Participant'
-                                    : 'Select Saved Basketball Team'
+                                    : 'Select Saved Regular Team'
                             }}
                         </Label>
                         <select

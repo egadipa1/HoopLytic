@@ -8,6 +8,7 @@ use App\Actions\PauseGame;
 use App\Actions\ResumeGame;
 use App\Actions\StartGame;
 use App\Actions\StartNextPeriod;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\Game;
 use App\Models\GameTeam;
 use Illuminate\Http\RedirectResponse;
@@ -18,11 +19,14 @@ use Inertia\Inertia;
 
 class LiveGameLifecycleController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
      * Start a READY game and its first period.
      */
     public function start(Request $request, string $currentTeam, Game $game, StartGame $startGame): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([
@@ -52,6 +56,7 @@ class LiveGameLifecycleController extends Controller
      */
     public function pause(Request $request, string $currentTeam, Game $game, PauseGame $pauseGame): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $pauseGame->execute($game, $request->user()->id);
@@ -69,6 +74,7 @@ class LiveGameLifecycleController extends Controller
      */
     public function resume(Request $request, string $currentTeam, Game $game, ResumeGame $resumeGame): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([
@@ -94,6 +100,7 @@ class LiveGameLifecycleController extends Controller
      */
     public function endPeriod(Request $request, string $currentTeam, Game $game, EndGamePeriod $endGamePeriod): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $endGamePeriod->execute($game, actorUserId: $request->user()->id);
@@ -111,6 +118,7 @@ class LiveGameLifecycleController extends Controller
      */
     public function startNextPeriod(Request $request, string $currentTeam, Game $game, StartNextPeriod $startNextPeriod): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([
@@ -142,6 +150,7 @@ class LiveGameLifecycleController extends Controller
      */
     public function finish(Request $request, string $currentTeam, Game $game, EndGame $endGame): RedirectResponse
     {
+        $this->ensureInWorkspace($game, $this->resolveWorkspace($currentTeam));
         Gate::authorize('update', $game);
 
         $validated = $request->validate([

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Models\BasketballTeam;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,16 +12,19 @@ use Inertia\Response;
 
 class BasketballTeamController extends Controller
 {
+    use ResolvesWorkspace;
+
     /**
-     * Display the authenticated user's basketball teams.
+     * Display the active workspace's regular basketball teams.
      */
     public function index(Request $request, string $currentTeam): Response
     {
-        $user = $request->user();
+        $workspace = $this->resolveWorkspace($currentTeam);
         $search = trim((string) $request->query('search', ''));
 
         $teams = BasketballTeam::query()
-            ->forUser($user->id)
+            ->forWorkspace($workspace->id)
+            ->regular()
             ->withCount('players')
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($subQuery) use ($search): void {
@@ -56,20 +60,23 @@ class BasketballTeamController extends Controller
      */
     public function store(Request $request, string $currentTeam): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
         $validated = $this->validateTeam($request);
 
         BasketballTeam::create([
+            'team_id' => $workspace->id,
             'user_id' => $request->user()->id,
             'name' => $validated['name'],
             'short_name' => $validated['short_name'] ?? null,
             'primary_color' => $validated['primary_color'],
             'secondary_color' => $validated['secondary_color'] ?? null,
             'logo' => $validated['logo'] ?? null,
+            'is_regular_team' => true,
         ]);
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => __('Basketball team created.'),
+            'message' => __('Regular basketball team created.'),
         ]);
 
         return back();
@@ -80,6 +87,8 @@ class BasketballTeamController extends Controller
      */
     public function update(Request $request, string $currentTeam, BasketballTeam $basketballTeam): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
         Gate::authorize('update', $basketballTeam);
 
         $validated = $this->validateTeam($request);
@@ -105,6 +114,8 @@ class BasketballTeamController extends Controller
      */
     public function destroy(string $currentTeam, BasketballTeam $basketballTeam): RedirectResponse
     {
+        $workspace = $this->resolveWorkspace($currentTeam);
+        $this->ensureInWorkspace($basketballTeam, $workspace);
         Gate::authorize('delete', $basketballTeam);
 
         $basketballTeam->delete();

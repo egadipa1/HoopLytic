@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\TeamPermission;
 use App\Models\Player;
 use App\Models\User;
 
@@ -12,7 +13,17 @@ class PlayerPolicy
      */
     public function view(User $user, Player $player): bool
     {
-        return $player->basketballTeam?->user_id === $user->id;
+        $basketballTeam = $player->basketballTeam;
+
+        if ($basketballTeam === null) {
+            return false;
+        }
+
+        if ($basketballTeam->team !== null) {
+            return $user->belongsToTeam($basketballTeam->team);
+        }
+
+        return $basketballTeam->user_id === $user->id;
     }
 
     /**
@@ -20,7 +31,19 @@ class PlayerPolicy
      */
     public function update(User $user, Player $player): bool
     {
-        return $player->basketballTeam?->user_id === $user->id;
+        $basketballTeam = $player->basketballTeam;
+
+        if ($basketballTeam === null) {
+            return false;
+        }
+
+        if ($basketballTeam->team !== null) {
+            return $user->belongsToTeam($basketballTeam->team)
+                && ($user->hasTeamPermission($basketballTeam->team, TeamPermission::UpdateTeam)
+                    || $basketballTeam->user_id === $user->id);
+        }
+
+        return $basketballTeam->user_id === $user->id;
     }
 
     /**
@@ -28,6 +51,6 @@ class PlayerPolicy
      */
     public function delete(User $user, Player $player): bool
     {
-        return $player->basketballTeam?->user_id === $user->id;
+        return $this->update($user, $player);
     }
 }
